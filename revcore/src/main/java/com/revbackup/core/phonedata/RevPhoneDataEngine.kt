@@ -400,7 +400,7 @@ class RevPhoneDataEngine(
             } else null
             val daemonBackend = resolvePrivilegedBackend(isRooted)
             if (daemonBackend != null) grantViaRootIfPossible(wanted)
-            // One folder per data type (like Swift): phone_data/messages, call_logs, wifi, wallpapers, ...
+            // One folder per category directly under RevBackup/: messages, call_logs, wifi, wallpapers, ...
             val scope = when {
                 wanted.all { it == "messages" || it == "rcs" } -> "messages"
                 wanted.singleOrNull() == "wallpaper" -> "wallpapers"

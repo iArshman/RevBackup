@@ -111,78 +111,118 @@ internal class RevSpecialAndPathCoordinator(
             val cfg = store.readConfig()
             val hostPrefs = runCatching { env.readHostPrefs() }.getOrDefault(com.revbackup.core.api.PhoneDataEnginePrefs())
             val normCats = RevPhoneDataEngine.normalizeCategories(categories)
-            val shouldEncryptByPref = when {
-                password.isNotBlank() -> true
-                normCats.isNotEmpty() && normCats.all { it == "messages" || it == "rcs" } -> hostPrefs.messagesEncrypt
-                normCats == listOf("call_logs") -> hostPrefs.callLogsEncrypt
-                else -> cfg.encryptDataDefault
-            }
-            val effectivePass = when {
-                password.isNotBlank() -> password
-                shouldEncryptByPref -> store.readGlobalPassphrase()
-                else -> ""
-            }
-            val res = phoneDataEngine.backupSpecialLocal(
-                categories = normCats,
-                passphrase = effectivePass,
-                wallpaperPickUri = wallpaperPickUri,
-                includeMms = cfg.messagesIncludeMms && hostPrefs.messagesIncludeMms,
-                messagesMaxCount = cfg.messagesMaxCount.takeIf { it > 0 } ?: hostPrefs.messagesMaxCount,
-                portableJson = portableJson && cfg.messagesPortableJson && hostPrefs.messagesPortableJson,
-                callLogsMaxCount = cfg.callLogsMaxCount.takeIf { it > 0 } ?: hostPrefs.callLogsMaxCount,
-                callLogsIncludeBlocked = cfg.callLogsIncludeBlocked && hostPrefs.callLogsIncludeBlocked,
-                systemManager = systemManager,
-                isRooted = isRooted,
-                selectedAddresses = selectedAddresses,
-                selectedCallKeys = selectedCallKeys
-            ) { pct, phase, item ->
-                tracker.upsertOp(OperationProgress(opid = opid, title = title, type = "special-backup", percent = pct, phase = phase, item = item))
-            }
-            res.onSuccess { rec ->
-                if (rec.runStatus == OperationRunStatus.SUCCESS) {
-                    phoneDataEngine.applyPhoneDataRetention(
-                        categoriesBackedUp = rec.categories,
-                        messagesMaxBackups = cfg.messagesMaxBackups.takeIf { it > 0 } ?: hostPrefs.messagesMaxBackups,
-                        callLogsMaxBackups = cfg.callLogsMaxBackups.takeIf { it > 0 } ?: hostPrefs.callLogsMaxBackups
-                    )
+            val categoryGroups = buildList {
+                val msgGroup = normCats.filter { it == "messages" || it == "rcs" }
+                if (msgGroup.isNotEmpty()) add(msgGroup)
+                normCats.filterNot { it == "messages" || it == "rcs" }.forEach { cat -> add(listOf(cat)) }
+            }.ifEmpty { listOf(normCats) }
+
+            val allOutcomes = mutableListOf<PartOutcome>()
+            val allSpans = linkedMapOf<String, Long>()
+            val savedLabels = mutableListOf<String>()
+            var anyPartial = false
+            var anyFailure = false
+            var anySuccess = false
+            var firstError: Throwable? = null
+            var cloudNote = ""
+
+            categoryGroups.forEachIndexed { idx, groupCats ->
+                val groupEncrypt = when {
+                    password.isNotBlank() -> true
+                    groupCats.all { it == "messages" || it == "rcs" } -> hostPrefs.messagesEncrypt
+                    groupCats == listOf("call_logs") -> hostPrefs.callLogsEncrypt
+                    else -> cfg.encryptDataDefault
                 }
-                val uploadTarget = cloudCoordinator.resolveUploadDestination(destId, cfg.autoCloudUpload, cfg.autoCloudWifiOnly)
-                var cloudNote = ""
-                if (uploadTarget != null && rec.runStatus != OperationRunStatus.FAILED) {
-                    tracker.upsertOp(OperationProgress(opid = opid, title = title, type = "special-backup", percent = 92, phase = "uploading", item = uploadTarget.first.name))
-                    val upRes = cloudCoordinator.uploadDirToDestination(uploadTarget.first, uploadTarget.second, "_special", File(rec.ref))
-                    if (upRes.isSuccess) cloudNote = " & synced to ${uploadTarget.first.name}"
+                val groupPass = when {
+                    password.isNotBlank() -> password
+                    groupEncrypt -> store.readGlobalPassphrase()
+                    else -> ""
                 }
-                val finalPhase = when (rec.runStatus) {
+                val basePct = 10 + (idx * 75) / categoryGroups.size
+                val spanPct = (75 / categoryGroups.size).coerceAtLeast(10)
+
+                val res = phoneDataEngine.backupSpecialLocal(
+                    categories = groupCats,
+                    passphrase = groupPass,
+                    wallpaperPickUri = if ("wallpaper" in groupCats) wallpaperPickUri else null,
+                    includeMms = cfg.messagesIncludeMms && hostPrefs.messagesIncludeMms,
+                    messagesMaxCount = cfg.messagesMaxCount.takeIf { it > 0 } ?: hostPrefs.messagesMaxCount,
+                    portableJson = portableJson && cfg.messagesPortableJson && hostPrefs.messagesPortableJson,
+                    callLogsMaxCount = cfg.callLogsMaxCount.takeIf { it > 0 } ?: hostPrefs.callLogsMaxCount,
+                    callLogsIncludeBlocked = cfg.callLogsIncludeBlocked && hostPrefs.callLogsIncludeBlocked,
+                    systemManager = systemManager,
+                    isRooted = isRooted,
+                    selectedAddresses = if (groupCats.any { it == "messages" || it == "rcs" }) selectedAddresses else emptySet(),
+                    selectedCallKeys = if ("call_logs" in groupCats) selectedCallKeys else emptySet()
+                ) { pct, phase, item ->
+                    val scaledPct = (basePct + (pct * spanPct) / 100).coerceIn(10, 88)
+                    tracker.upsertOp(OperationProgress(opid = opid, title = title, type = "special-backup", percent = scaledPct, phase = phase, item = item))
+                }
+                res.onSuccess { rec ->
+                    anySuccess = true
+                    allOutcomes.addAll(rec.partResults)
+                    allSpans.putAll(rec.timingSpans)
+                    savedLabels.addAll(rec.categories)
+                    if (rec.runStatus == OperationRunStatus.COMPLETED_WITH_ISSUES) anyPartial = true
+                    if (rec.runStatus == OperationRunStatus.FAILED) anyFailure = true
+                    if (rec.runStatus == OperationRunStatus.SUCCESS) {
+                        phoneDataEngine.applyPhoneDataRetention(
+                            categoriesBackedUp = rec.categories,
+                            messagesMaxBackups = cfg.messagesMaxBackups.takeIf { it > 0 } ?: hostPrefs.messagesMaxBackups,
+                            callLogsMaxBackups = cfg.callLogsMaxBackups.takeIf { it > 0 } ?: hostPrefs.callLogsMaxBackups
+                        )
+                    }
+                    val uploadTarget = cloudCoordinator.resolveUploadDestination(destId, cfg.autoCloudUpload, cfg.autoCloudWifiOnly)
+                    if (uploadTarget != null && rec.runStatus != OperationRunStatus.FAILED) {
+                        tracker.upsertOp(OperationProgress(opid = opid, title = title, type = "special-backup", percent = 92, phase = "uploading", item = uploadTarget.first.name))
+                        val catSubdir = File(rec.ref).parentFile?.name?.ifBlank { "_special" } ?: "_special"
+                        val upRes = cloudCoordinator.uploadDirToDestination(uploadTarget.first, uploadTarget.second, catSubdir, File(rec.ref))
+                        if (upRes.isSuccess) cloudNote = " & synced to ${uploadTarget.first.name}"
+                    }
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    anyFailure = true
+                    if (firstError == null) firstError = err
+                    val friendly = FriendlyErrorTranslator.humanize("ERR_SPECIAL_BACKUP", err.message.orEmpty())
+                    tracker.logTask("PhoneDataTask", "Failed (${groupCats.joinToString(",")}): $friendly", level = "ERROR")
+                }
+            }
+
+            if (anySuccess) {
+                val finalStatus = when {
+                    anyPartial || (anyFailure && anySuccess) -> OperationRunStatus.COMPLETED_WITH_ISSUES
+                    else -> OperationRunStatus.SUCCESS
+                }
+                val finalPhase = when (finalStatus) {
                     OperationRunStatus.FAILED -> "failed"
                     OperationRunStatus.COMPLETED_WITH_ISSUES -> "completed_with_issues"
                     else -> "verified"
                 }
+                val labelText = savedLabels.distinct().joinToString(", ")
                 tracker.upsertOp(
                     OperationProgress(
                         opid = opid, title = title, type = "special-backup", percent = 100,
-                        phase = finalPhase, done = true, ok = rec.runStatus != OperationRunStatus.FAILED,
-                        runStatus = rec.runStatus,
-                        partResults = rec.partResults,
-                        timingSpans = rec.timingSpans,
-                        summaryDetail = "Saved ${rec.categories.joinToString(", ")}$cloudNote"
+                        phase = finalPhase, done = true, ok = finalStatus != OperationRunStatus.FAILED,
+                        runStatus = finalStatus,
+                        partResults = allOutcomes,
+                        timingSpans = allSpans,
+                        summaryDetail = "Saved $labelText$cloudNote"
                     )
                 )
                 tracker.emitMessage(
-                    if (rec.runStatus == OperationRunStatus.COMPLETED_WITH_ISSUES)
-                        "Backed up ${rec.categories.joinToString(", ")} with partial warnings$cloudNote"
+                    if (finalStatus == OperationRunStatus.COMPLETED_WITH_ISSUES)
+                        "Backed up $labelText with partial warnings$cloudNote"
                     else
-                        "Backed up ${rec.categories.joinToString(", ")}$cloudNote"
+                        "Backed up $labelText$cloudNote"
                 )
                 val elapsedSec = String.format(java.util.Locale.US, "%.2f", (System.currentTimeMillis() - taskStartMs) / 1000.0)
                 tracker.logTask("PhoneDataTask", "Completed in $elapsedSec s")
-                tracker.logTask("TaskService", if (rec.runStatus == OperationRunStatus.FAILED) "Failed" else "Complete", level = if (rec.runStatus == OperationRunStatus.FAILED) "ERROR" else "INFO")
+                tracker.logTask("TaskService", "Complete")
                 tracker.logTask("TaskService", "Completed in $elapsedSec s")
                 onRefreshVault()
-            }.onFailure { err ->
-                if (err is CancellationException) throw err
+            } else {
+                val err = firstError ?: IllegalStateException("Phone data backup failed")
                 val friendly = FriendlyErrorTranslator.humanize("ERR_SPECIAL_BACKUP", err.message.orEmpty())
-                tracker.logTask("PhoneDataTask", "Failed: $friendly", level = "ERROR")
                 tracker.logTask("TaskService", "Failed", level = "ERROR")
                 store.appendAudit("special-backup", categories.joinToString(","), "FAILED", friendly, "ERR_SPECIAL_BACKUP")
                 tracker.upsertOp(

@@ -533,44 +533,6 @@ fun UpdatesAboutScreen(
                 }
             }
 
-            // Privacy & Design Promise Card
-            item {
-                VaultCard(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentPadding = PaddingValues(18.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = "Built for privacy & reliability",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        AboutHighlightRow(
-                            icon = Icons.Rounded.Lock,
-                            iconTint = vault.onVerifiedContainer,
-                            iconBg = vault.verifiedContainer,
-                            title = "Strong encryption",
-                            description = "Protect backups with AES-256-GCM and Argon2id, plus a portable PC recovery kit."
-                        )
-                        AboutHighlightRow(
-                            icon = Icons.Rounded.PrivacyTip,
-                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            iconBg = MaterialTheme.colorScheme.primaryContainer,
-                            title = "Zero telemetry, zero ads",
-                            description = "No analytics, no tracking, and no account required. Your data stays strictly on your storage."
-                        )
-                        AboutHighlightRow(
-                            icon = Icons.Rounded.AdminPanelSettings,
-                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                            title = "Works your way",
-                            description = "Supports Root (Magisk, KernelSU, APatch), Shizuku, and standard non-root backup workflows."
-                        )
-                    }
-                }
-            }
-
             // Project & Links Group
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(groupGap)) {
@@ -688,49 +650,6 @@ fun UpdatesAboutScreen(
             },
             confirmButton = { TextButton(onClick = { showLicenseDialog = false }) { Text("Close") } }
         )
-    }
-}
-
-@Composable
-private fun AboutHighlightRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    iconTint: androidx.compose.ui.graphics.Color,
-    iconBg: androidx.compose.ui.graphics.Color,
-    title: String,
-    description: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(iconBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }
 

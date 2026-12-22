@@ -106,23 +106,23 @@ RevBackup/
 ├── apps/
 │   └── <packageName>/
 │       └── <timestamp>/          # APKs, data, ext. data, OBB, media & metadata
-├── phone_data/
-│   ├── messages/
-│   │   └── <timestamp>/          # SMS, MMS & RCS snapshots (viewable offline)
-│   ├── call_logs/
-│   │   └── <timestamp>/
-│   ├── contacts/
-│   │   └── <timestamp>/
-│   ├── wallpaper/
-│   │   └── <timestamp>/
-│   └── wifi/
-│       └── <timestamp>/
+├── messages/
+│   └── <timestamp>/              # SMS, MMS & RCS snapshots (viewable offline)
+├── call_logs/
+│   └── <timestamp>/
+├── contacts/
+│   └── <timestamp>/
+├── calendar/
+│   └── <timestamp>/
+├── wallpapers/
+│   └── <timestamp>/
+├── wifi/
+│   └── <timestamp>/
 ├── folders/
 │   └── <folderId>/
 │       └── <timestamp>/          # Custom user-selected directories
 └── adb/
-    └── <scope>/
-        └── <timestamp>/          # ADB / system scopes
+    └── <timestamp>/              # ADB / system scopes
 ```
 
 - **Multi-User &amp; Work Profiles:** Backups from secondary Android users record their source `userId` in the snapshot manifest so restores target the right profile.

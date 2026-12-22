@@ -232,7 +232,7 @@ class MessagesAndLayoutRegressionTest {
         )
         assertTrue("Backup should succeed: ${res.exceptionOrNull()}", res.isSuccess)
         val rec = res.getOrThrow()
-        assertTrue("Expected backup inside phone_data/messages/, got ${rec.ref}", rec.ref.contains("/phone_data/messages/"))
+        assertTrue("Expected backup directly inside /messages/, got ${rec.ref}", rec.ref.contains("/messages/") && !rec.ref.contains("/phone_data/"))
         assertTrue("Expected summary to contain SMS count, got ${rec.summary}", rec.summary.contains("1 SMS messages"))
         assertTrue("Expected summary to explain RCS skipped without root, got ${rec.summary}", rec.summary.contains("rcs requires root access"))
     }

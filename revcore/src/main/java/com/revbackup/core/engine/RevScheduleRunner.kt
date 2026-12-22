@@ -730,24 +730,11 @@ internal class RevScheduleRunner(
                 val rawCats = job.items.ifEmpty { job.specialCategories }
                     .ifEmpty { listOf("messages", "contacts", "call_logs", "calendar", "wallpaper") }
                 val cats = RevPhoneDataEngine.normalizeCategories(rawCats)
-                val shouldEncrypt = when {
-                    cats == listOf("messages") -> prefs.messagesEncrypt
-                    cats == listOf("call_logs") -> prefs.callLogsEncrypt
-                    else -> cfg.encryptDataDefault
-                }
-                val pass = if (shouldEncrypt) store.readGlobalPassphrase() else ""
-                val res = phoneDataEngine.backupSpecialLocal(
-                    categories = cats,
-                    passphrase = pass,
-                    includeMms = cfg.messagesIncludeMms && prefs.messagesIncludeMms,
-                    messagesMaxCount = cfg.messagesMaxCount.takeIf { it > 0 } ?: prefs.messagesMaxCount,
-                    portableJson = cfg.messagesPortableJson && prefs.messagesPortableJson,
-                    callLogsMaxCount = cfg.callLogsMaxCount.takeIf { it > 0 } ?: prefs.callLogsMaxCount,
-                    callLogsIncludeBlocked = cfg.callLogsIncludeBlocked && prefs.callLogsIncludeBlocked,
-                    systemManager = systemManager,
-                    isRooted = isRooted,
-                    onProgress = { _, _, _ -> }
-                )
+                val categoryGroups = buildList {
+                    val msgGroup = cats.filter { it == "messages" || it == "rcs" }
+                    if (msgGroup.isNotEmpty()) add(msgGroup)
+                    cats.filterNot { it == "messages" || it == "rcs" }.forEach { cat -> add(listOf(cat)) }
+                }.ifEmpty { listOf(cats) }
                 if ("messages" in cats && !prefs.suppressIncompleteMessagesReminder) {
                     val hasSmsPerm = ContextCompat.checkSelfPermission(
                         env.appContext,
@@ -762,51 +749,87 @@ internal class RevScheduleRunner(
                     // Encrypted RCS (`android:read_restricted_messages` on Android 17+) reminder is
                     // already emitted accurately inside phoneDataEngine.backupSpecialLocal via isRestrictedMessagesReadable().
                 }
-                return res.fold(
-                    onSuccess = { rec ->
-                        var effectiveStatus = rec.runStatus
-                        var cloudErr = ""
-                        if (uploadTarget != null && rec.runStatus != OperationRunStatus.FAILED) {
-                            val upRes = cloudCoordinator.uploadDirToDestination(uploadTarget.first, uploadTarget.second, "_special", File(rec.ref))
-                            if (upRes.isFailure) {
-                                cloudErr = "Cloud upload failed: ${upRes.exceptionOrNull()?.message ?: "unknown error"}"
-                                if (effectiveStatus == OperationRunStatus.SUCCESS) {
-                                    effectiveStatus = OperationRunStatus.COMPLETED_WITH_ISSUES
+                val succeededCategories = mutableListOf<String>()
+                val issues = mutableListOf<String>()
+                var okParts = 0
+                var failParts = 0
+                var anyPartial = false
+                var anySuccess = false
+                var anyCloudFailure = false
+
+                for (groupCats in categoryGroups) {
+                    val shouldEncrypt = when {
+                        groupCats.all { it == "messages" || it == "rcs" } -> prefs.messagesEncrypt
+                        groupCats == listOf("call_logs") -> prefs.callLogsEncrypt
+                        else -> cfg.encryptDataDefault
+                    }
+                    val pass = if (shouldEncrypt) store.readGlobalPassphrase() else ""
+                    val res = phoneDataEngine.backupSpecialLocal(
+                        categories = groupCats,
+                        passphrase = pass,
+                        includeMms = cfg.messagesIncludeMms && prefs.messagesIncludeMms,
+                        messagesMaxCount = cfg.messagesMaxCount.takeIf { it > 0 } ?: prefs.messagesMaxCount,
+                        portableJson = cfg.messagesPortableJson && prefs.messagesPortableJson,
+                        callLogsMaxCount = cfg.callLogsMaxCount.takeIf { it > 0 } ?: prefs.callLogsMaxCount,
+                        callLogsIncludeBlocked = cfg.callLogsIncludeBlocked && prefs.callLogsIncludeBlocked,
+                        systemManager = systemManager,
+                        isRooted = isRooted,
+                        onProgress = { _, _, _ -> }
+                    )
+                    res.fold(
+                        onSuccess = { rec ->
+                            anySuccess = true
+                            succeededCategories.addAll(rec.categories)
+                            if (rec.runStatus == OperationRunStatus.COMPLETED_WITH_ISSUES) anyPartial = true
+                            if (rec.runStatus == OperationRunStatus.FAILED) failParts++
+                            if (uploadTarget != null && rec.runStatus != OperationRunStatus.FAILED) {
+                                val catSubdir = File(rec.ref).parentFile?.name?.ifBlank { "_special" } ?: "_special"
+                                val upRes = cloudCoordinator.uploadDirToDestination(uploadTarget.first, uploadTarget.second, catSubdir, File(rec.ref))
+                                if (upRes.isFailure) {
+                                    anyCloudFailure = true
+                                    failParts++
+                                    issues.add("Cloud upload failed: ${upRes.exceptionOrNull()?.message ?: "unknown error"}")
                                 }
                             }
-                        }
-                        if (rec.runStatus == OperationRunStatus.SUCCESS) {
-                            phoneDataEngine.applyPhoneDataRetention(
-                                categoriesBackedUp = rec.categories,
-                                messagesMaxBackups = cfg.messagesMaxBackups.takeIf { it > 0 } ?: prefs.messagesMaxBackups,
-                                callLogsMaxBackups = cfg.callLogsMaxBackups.takeIf { it > 0 } ?: prefs.callLogsMaxBackups
-                            )
-                            if (job.keepCount > 0) {
-                                phoneDataEngine.pruneSpecialBackups(job.keepCount)
+                            if (rec.runStatus == OperationRunStatus.SUCCESS) {
+                                phoneDataEngine.applyPhoneDataRetention(
+                                    categoriesBackedUp = rec.categories,
+                                    messagesMaxBackups = cfg.messagesMaxBackups.takeIf { it > 0 } ?: prefs.messagesMaxBackups,
+                                    callLogsMaxBackups = cfg.callLogsMaxBackups.takeIf { it > 0 } ?: prefs.callLogsMaxBackups
+                                )
                             }
-                        }
-                        val okParts = rec.partResults.count { it.status == PartOutcomeStatus.SUCCESS }
-                            .let { if (it > 0) it else rec.categories.size }
-                        val failParts = rec.partResults.count { it.status == PartOutcomeStatus.FAILED } + if (cloudErr.isNotBlank()) 1 else 0
-                        val issueText = listOfNotNull(
+                            okParts += rec.partResults.count { it.status == PartOutcomeStatus.SUCCESS }
+                                .let { if (it > 0) it else rec.categories.size }
+                            val groupFailed = rec.partResults.count { it.status == PartOutcomeStatus.FAILED }
+                            if (groupFailed > 0) failParts += groupFailed
                             rec.partResults
                                 .firstOrNull { it.status == PartOutcomeStatus.FAILED || (it.status == PartOutcomeStatus.SKIPPED && it.errorMessage.isNotBlank()) }
-                                ?.errorMessage?.takeIf { it.isNotBlank() },
-                            cloudErr.takeIf { it.isNotBlank() }
-                        ).joinToString("; ")
-                        ScheduledJobOutcome(
-                            runStatus = effectiveStatus,
-                            succeededCount = okParts,
-                            failedCount = failParts,
-                            summary = "Phone data backup (${rec.categories.joinToString(", ")})",
-                            errorMessage = issueText
-                        )
-                    },
-                    onFailure = { err ->
-                        if (err is CancellationException) throw err
-                        val msg = err.message ?: "Phone data backup failed"
-                        ScheduledJobOutcome(OperationRunStatus.FAILED, 0, 1, msg, msg)
-                    }
+                                ?.errorMessage?.takeIf { it.isNotBlank() }?.let { issues.add(it) }
+                        },
+                        onFailure = { err ->
+                            if (err is CancellationException) throw err
+                            failParts++
+                            issues.add(err.message ?: "${groupCats.joinToString(",")} backup failed")
+                        }
+                    )
+                }
+                if (anySuccess && job.keepCount > 0) {
+                    phoneDataEngine.pruneSpecialBackups(job.keepCount)
+                }
+                if (!anySuccess) {
+                    val msg = issues.firstOrNull().orEmpty().ifBlank { "Phone data backup failed" }
+                    return ScheduledJobOutcome(OperationRunStatus.FAILED, 0, failParts.coerceAtLeast(1), msg, msg)
+                }
+                val effectiveStatus = when {
+                    anyPartial || failParts > 0 || anyCloudFailure -> OperationRunStatus.COMPLETED_WITH_ISSUES
+                    else -> OperationRunStatus.SUCCESS
+                }
+                return ScheduledJobOutcome(
+                    runStatus = effectiveStatus,
+                    succeededCount = okParts,
+                    failedCount = failParts,
+                    summary = "Phone data backup (${succeededCategories.distinct().joinToString(", ")})",
+                    errorMessage = issues.joinToString("; ")
                 )
             }
             "wifi" -> {
@@ -830,7 +853,8 @@ internal class RevScheduleRunner(
                         var effectiveStatus = rec.runStatus
                         var cloudErr = ""
                         if (uploadTarget != null && rec.runStatus != OperationRunStatus.FAILED) {
-                            val upRes = cloudCoordinator.uploadDirToDestination(uploadTarget.first, uploadTarget.second, "_special", File(rec.ref))
+                            val catSubdir = File(rec.ref).parentFile?.name?.ifBlank { "_special" } ?: "_special"
+                            val upRes = cloudCoordinator.uploadDirToDestination(uploadTarget.first, uploadTarget.second, catSubdir, File(rec.ref))
                             if (upRes.isFailure) {
                                 cloudErr = "Cloud upload failed: ${upRes.exceptionOrNull()?.message ?: "unknown error"}"
                                 if (effectiveStatus == OperationRunStatus.SUCCESS) {
@@ -874,7 +898,8 @@ internal class RevScheduleRunner(
                         var effectiveStatus = rec.runStatus
                         var cloudErr = ""
                         if (uploadTarget != null && rec.runStatus != OperationRunStatus.FAILED) {
-                            val upRes = cloudCoordinator.uploadDirToDestination(uploadTarget.first, uploadTarget.second, "_special", File(rec.ref))
+                            val catSubdir = File(rec.ref).parentFile?.name?.ifBlank { "_special" } ?: "_special"
+                            val upRes = cloudCoordinator.uploadDirToDestination(uploadTarget.first, uploadTarget.second, catSubdir, File(rec.ref))
                             if (upRes.isFailure) {
                                 cloudErr = "Cloud upload failed: ${upRes.exceptionOrNull()?.message ?: "unknown error"}"
                                 if (effectiveStatus == OperationRunStatus.SUCCESS) {

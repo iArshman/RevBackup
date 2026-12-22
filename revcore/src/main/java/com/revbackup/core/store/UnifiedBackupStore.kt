@@ -29,20 +29,26 @@ import java.util.UUID
  *
  * Canonical disk layout under [RevVaultStore.backupsRoot]:
  *   - apps/<packageName>/<backupId>/manifest.json
- *   - phone_data/<bundleScope>/<backupId>/manifest.json
+ *   - <category>/<backupId>/manifest.json  (messages, call_logs, contacts, calendar, wallpapers, wifi, bluetooth, dns, settings, ...)
  *   - folders/<folderId>/<backupId>/manifest.json
  *   - adb/<backupId>/manifest.json
  *
- * Also transparently indexes legacy directories (<pkg>/<ts>_<ver>, .special_backups, .special, .paths, .adb_backups)
+ * Also transparently indexes legacy directories (<pkg>/<ts>_<ver>, phone_data/<scope>/<backupId>, .special_backups, .special, .paths, .adb_backups)
  * on read so pre-refactor backups remain visible, restorable, and deletable through the exact same API.
  */
 class UnifiedBackupStore(val vault: RevVaultStore) {
 
     private val indexMutex = Mutex()
+    private val phoneDataCategoryDirs = setOf(
+        "messages", "call_logs", "contacts", "calendar",
+        "wallpapers", "wallpaper", "wifi", "bluetooth",
+        "rcs", "dns", "settings", "system_settings",
+        "bundle", "special"
+    )
     private val reservedDirs = setOf(
         ".paths", ".special", ".special_backups", ".adb_backups",
         ".config_exports", ".snapshot_repos", "apps", "phone_data", "folders", "adb"
-    )
+    ) + phoneDataCategoryDirs
 
     private fun utcStampNow(): String =
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).apply {
@@ -50,12 +56,16 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         }.format(Date())
 
     fun kindRoot(kind: BackupKind, baseRoot: File = vault.backupsRoot): File =
-        File(baseRoot, kind.rootSubdir).also { vault.ensureNoMedia(it) }
+        when (kind) {
+            BackupKind.PHONE_DATA -> baseRoot.also { vault.ensureNoMedia(it) }
+            else -> File(baseRoot, kind.rootSubdir).also { vault.ensureNoMedia(it) }
+        }
 
     fun scopeRoot(kind: BackupKind, scopeId: String, baseRoot: File = vault.backupsRoot): File {
         val safeScope = sanitizeScopeSegment(scopeId)
         return when (kind) {
             BackupKind.ADB -> kindRoot(kind, baseRoot)
+            BackupKind.PHONE_DATA -> File(baseRoot, safeScope).also { vault.ensureNoMedia(it) }
             else -> File(kindRoot(kind, baseRoot), safeScope).also { vault.ensureNoMedia(it) }
         }
     }
@@ -120,6 +130,11 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
                             runCatching { vault.indexRepository.deleteUnifiedByRef(ref) }
                         }
                     }
+                }
+            }
+            for (cat in phoneDataCategoryDirs) {
+                for (child in File(root, cat).listFiles()?.filter { it.isDirectory }.orEmpty()) {
+                    sweepDir(child)
                 }
             }
             for (scopeDir in File(root, BackupKind.PHONE_DATA.rootSubdir).listFiles()?.filter { it.isDirectory }.orEmpty()) {
@@ -674,8 +689,13 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
                 }
             }
 
-            // 2. Canonical phone_data/<scope>/<backupId> + legacy .special_backups & .special
+            // 2. Canonical per-category folders <root>/<category>/<backupId> + legacy phone_data/<scope>/<backupId>, .special_backups & .special
             if (kind == null || kind == BackupKind.PHONE_DATA) {
+                for (cat in phoneDataCategoryDirs) {
+                    val catDir = File(root, cat)
+                    if (!catDir.isDirectory) continue
+                    catDir.listFiles()?.forEach { snapDir -> tryAdd(snapDir, BackupKind.PHONE_DATA) }
+                }
                 File(root, BackupKind.PHONE_DATA.rootSubdir).listFiles()?.filter { it.isDirectory }?.forEach { scopeDir ->
                     if (File(scopeDir, "manifest.json").exists()) {
                         tryAdd(scopeDir, BackupKind.PHONE_DATA)

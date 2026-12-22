@@ -286,7 +286,13 @@ object BackupHealthScanner {
         val incomplete = mutableListOf<String>()
         val roots = store.allBackupRoots().filter { it.exists() && it.isDirectory }
         val v3KindDirs = setOf("apps", "phone_data", "folders")
-        val v3FlatKindDirs = setOf("adb")
+        val v3FlatKindDirs = setOf(
+            "adb",
+            "messages", "call_logs", "contacts", "calendar",
+            "wallpapers", "wallpaper", "wifi", "bluetooth",
+            "rcs", "dns", "settings", "system_settings",
+            "bundle", "special"
+        )
         val ignoredTopDirs = setOf("saved_apks", "exports", "cloud_stage")
         val nowMs = System.currentTimeMillis()
 
