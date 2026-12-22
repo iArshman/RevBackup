@@ -1,0 +1,7 @@
+RevBackup — License Notice
+
+RevBackup is an open-source Android backup and restore application built with Kotlin,
+Jetpack Compose, and the self-contained RevCore (:revcore) privilege & archive engine.
+
+Third-party libraries included via Gradle dependencies (such as zstd-jni, libsu,
+Shizuku API, Jetpack Compose, and AndroidX) remain under their respective licenses.

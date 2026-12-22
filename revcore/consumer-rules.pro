@@ -1,0 +1,8 @@
+-keep class com.revbackup.core.ipc.** { *; }
+-keep class com.revbackup.core.daemon.RevRootService { *; }
+-keep class com.revbackup.core.daemon.RevShizukuService { *; }
+-keep class com.revbackup.core.index.** { *; }
+-keep class com.revbackup.core.crypto.** { *; }
+-keep class com.github.luben.zstd.** { *; }
+-keep class org.drinkless.tdlib.** { *; }
+-keepclassmembers class org.drinkless.tdlib.** { *; }
