@@ -1300,6 +1300,7 @@ private fun RevBackupAppShell(
                                 popSub()
                                 when (route) {
                                     "backup_missing" -> handleHomeDestination(HomeDestination.APPS_UNBACKED)
+                                    "backup_updated" -> handleHomeDestination(HomeDestination.APPS_UPDATED)
                                     "open_install_settings" -> {
                                         runCatching {
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

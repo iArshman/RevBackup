@@ -1582,6 +1582,7 @@ fun HomeScreen(
                 showHealthSheet = false
                 when (route) {
                     "backup_missing" -> onNavigate(HomeDestination.APPS_UNBACKED)
+                    "backup_updated" -> onNavigate(HomeDestination.APPS_UPDATED)
                     "open_install_settings" -> {
                         val opened = runCatching {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

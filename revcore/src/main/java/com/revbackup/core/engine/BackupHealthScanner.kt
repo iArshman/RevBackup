@@ -154,34 +154,36 @@ object BackupHealthScanner {
             )
         }
 
-        // 5. Coverage check: missing & outdated user apps
+        // 5. Coverage summary: informational only (users intentionally choose which apps to back up)
         val userApps = apps.filter { !it.isSystem && it.isInstalled && !it.excluded }
-        val missingCount = userApps.count { it.backupCount == 0 }
+        val backedUpCount = userApps.count { it.backupCount > 0 }
+        val missingCount = userApps.size - backedUpCount
         val latestCodeByPkg = backups.groupBy { it.packageName }
             .mapValues { (_, list) -> list.maxByOrNull { it.createdAt }?.versionCode ?: -1L }
         val updatedCount = userApps.count { app ->
             val savedCode = latestCodeByPkg[app.packageName] ?: -1L
             savedCode > 0L && app.versionCode > savedCode
         }
-        if (missingCount > 0 || updatedCount > 0) {
-            score -= if (missingCount > 5) 15 else 8
+        if (userApps.isNotEmpty()) {
+            val title = when {
+                backedUpCount == userApps.size && updatedCount == 0 -> "All ${userApps.size} user apps backed up"
+                updatedCount > 0 -> "$backedUpCount backed up · $updatedCount updated"
+                backedUpCount > 0 -> "$backedUpCount of ${userApps.size} user apps backed up"
+                else -> "No user apps backed up yet"
+            }
+            val detail = when {
+                updatedCount > 0 -> "$updatedCount backed-up app(s) have a newer installed version."
+                missingCount > 0 -> "$missingCount installed user app(s) are not backed up."
+                else -> "Every installed user app has an up-to-date backup."
+            }
             issues.add(
                 BackupHealthIssue(
-                    id = "app_coverage",
-                    title = "$missingCount unbacked · $updatedCount outdated app(s)",
-                    detail = "Back up missing or updated user apps to keep your restore vault current.",
-                    severity = HealthSeverity.WARNING,
-                    actionLabel = "Back up delta",
-                    actionKey = "backup_missing"
-                )
-            )
-        } else if (userApps.isNotEmpty()) {
-            issues.add(
-                BackupHealthIssue(
-                    id = "app_coverage_ok",
-                    title = "100% user app coverage",
-                    detail = "All ${userApps.size} user apps have up-to-date backups.",
-                    severity = HealthSeverity.OK
+                    id = "app_coverage_info",
+                    title = title,
+                    detail = detail,
+                    severity = HealthSeverity.OK,
+                    actionLabel = if (updatedCount > 0) "Back up updated" else "",
+                    actionKey = if (updatedCount > 0) "backup_updated" else ""
                 )
             )
         }
@@ -374,9 +376,16 @@ object BackupHealthScanner {
     }
 
     fun buildShareableReport(report: BackupHealthReport, vaultPath: String = ""): String = buildString {
-        appendLine("=== RevBackup Health Scan Report ===")
+        val criticals = report.issues.count { it.severity == HealthSeverity.CRITICAL }
+        val warnings = report.issues.count { it.severity == HealthSeverity.WARNING }
+        val statusLabel = when {
+            criticals > 0 -> "Action required ($criticals critical, $warnings warning)"
+            warnings > 0 -> "Needs attention ($warnings warning)"
+            else -> "All backups healthy"
+        }
+        appendLine("=== RevBackup Health Report ===")
         appendLine("Scanned: ${report.scannedAt}")
-        appendLine("Score: ${report.score}/100")
+        appendLine("Status: $statusLabel")
         if (vaultPath.isNotBlank()) appendLine("Vault: $vaultPath")
         appendLine("Verified: ${report.verifiedSnapshots} | Corrupted: ${report.corruptedSnapshots}")
         appendLine("Unbacked User Apps: ${report.missingAppsCount} | Outdated: ${report.updatedAppsCount}")

@@ -55,21 +55,27 @@ fun BackupHealthScreen(
         containerColor = cs.surface,
         topBar = {
             SubScreenTopBar(
-                title = "Backup health check",
+                title = "Backup health",
                 subtitle = when {
-                    isScanning -> "Verifying archives, permissions & coverage…"
-                    report == null -> "Tap scan to inspect backup readiness"
-                    report.issues.none { it.severity != HealthSeverity.OK } -> "All critical checks passed"
-                    else -> "${report.issues.count { it.severity == HealthSeverity.CRITICAL }} critical · ${report.issues.count { it.severity == HealthSeverity.WARNING }} warnings"
+                    isScanning -> "Verifying backups, permissions & storage…"
+                    report == null -> "Tap scan to verify backups and readiness"
+                    else -> {
+                        val crit = report.issues.count { it.severity == HealthSeverity.CRITICAL }
+                        val warn = report.issues.count { it.severity == HealthSeverity.WARNING }
+                        when {
+                            crit > 0 && warn > 0 -> "$crit critical · $warn warning(s)"
+                            crit > 0 -> "$crit critical issue(s)"
+                            warn > 0 -> "$warn warning(s)"
+                            else -> "All checks passed"
+                        }
+                    }
                 },
                 onBack = onBack,
                 actions = {
                     FilledTonalIconButton(
                         onClick = onRescan,
                         enabled = !isScanning,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("health_screen_rescan_btn")
+                        modifier = Modifier.testTag("health_screen_rescan_btn")
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Re-scan backup health")
                     }
@@ -159,6 +165,25 @@ fun BackupHealthScreen(
                 }
             } else {
                 item {
+                    val criticalCount = report.issues.count { it.severity == HealthSeverity.CRITICAL }
+                    val warningCount = report.issues.count { it.severity == HealthSeverity.WARNING }
+                    val hasIssues = criticalCount > 0 || warningCount > 0
+                    val statusTitle = when {
+                        criticalCount > 0 -> "Action required"
+                        warningCount > 0 -> "Needs attention"
+                        else -> "All backups healthy"
+                    }
+                    val statusSubtitle = buildList {
+                        if (report.verifiedSnapshots > 0) add("${report.verifiedSnapshots} verified")
+                        if (report.corruptedSnapshots > 0) add("${report.corruptedSnapshots} corrupted")
+                        if (report.updatedAppsCount > 0) add("${report.updatedAppsCount} updated")
+                        if (isEmpty()) add("No local backups yet")
+                    }.joinToString(" · ")
+                    val (badgeContainer, badgeInk, badgeIcon) = when {
+                        criticalCount > 0 -> Triple(vault.dangerContainer, vault.onDangerContainer, Icons.Rounded.ErrorOutline)
+                        warningCount > 0 -> Triple(vault.warningContainer, vault.onWarningContainer, Icons.Rounded.WarningAmber)
+                        else -> Triple(vault.verifiedContainer, vault.onVerifiedContainer, Icons.Rounded.Verified)
+                    }
                     VaultCard(contentPadding = PaddingValues(if (isExpressive) 20.dp else 18.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -167,63 +192,39 @@ fun BackupHealthScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "Health score: ${report.score}/100",
+                                    text = statusTitle,
                                     style = (if (isExpressive) MaterialTheme.emphasizedTypography.titleLarge else MaterialTheme.typography.titleLarge).tabular(),
                                     fontWeight = FontWeight.Bold,
                                     color = cs.onSurface
                                 )
                                 Text(
-                                    text = "${report.verifiedSnapshots} verified · ${report.missingAppsCount} unbacked · ${report.updatedAppsCount} updated",
+                                    text = statusSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = cs.onSurfaceVariant
                                 )
                             }
+                            Spacer(Modifier.width(12.dp))
                             if (isExpressive) {
-                                val scoreTone = when {
-                                    report.score >= 85 -> vault.verified
-                                    report.score >= 60 -> vault.warning
-                                    else -> cs.error
-                                }
-                                Box(
-                                    modifier = Modifier.size(64.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    M3ExpressiveWavyCircularProgress(
-                                        progress = (report.score / 100f).coerceIn(0.05f, 1f),
-                                        size = 64.dp,
-                                        color = scoreTone,
-                                        trackColor = cs.surfaceContainerHighest,
-                                        strokeWidth = 4.dp,
-                                        amplitude = 1.6.dp,
-                                        wavelength = 14.dp
-                                    )
-                                    Text(
-                                        text = "${report.score}",
-                                        style = MaterialTheme.emphasizedTypography.titleMedium.tabular(),
-                                        color = scoreTone
-                                    )
-                                }
+                                M3ExpressiveShapeBadge(
+                                    icon = badgeIcon,
+                                    shapeKind = if (hasIssues) M3ShapeKind.SOFT_BURST else M3ShapeKind.COOKIE_9_SIDED,
+                                    containerColor = badgeContainer,
+                                    iconTint = badgeInk,
+                                    size = 56.dp,
+                                    iconSize = 26.dp
+                                )
                             } else {
-                                StatusPill(
-                                    text = when {
-                                        report.score >= 85 -> "Healthy"
-                                        report.score >= 60 -> "Needs attention"
-                                        else -> "Action required"
-                                    },
-                                    color = when {
-                                        report.score >= 85 -> vault.onVerifiedContainer
-                                        report.score >= 60 -> vault.onWarningContainer
-                                        else -> vault.onDangerContainer
-                                    },
-                                    containerColor = when {
-                                        report.score >= 85 -> vault.verifiedContainer
-                                        report.score >= 60 -> vault.warningContainer
-                                        else -> vault.dangerContainer
-                                    }
+                                ExpressiveIconBadge(
+                                    icon = badgeIcon,
+                                    shape = ExpressiveBadgeShape.SCALLOP_8,
+                                    containerColor = badgeContainer,
+                                    iconTint = badgeInk,
+                                    size = 52.dp,
+                                    iconSize = 24.dp
                                 )
                             }
                         }
-                        if (report.issues.any { it.severity != HealthSeverity.OK }) {
+                        if (hasIssues) {
                             Spacer(Modifier.height(12.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -394,16 +395,24 @@ fun HealthScanModalSheet(
                     )
                     Column {
                         Text(
-                            text = "Backup Health Check",
+                            text = "Backup health",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = cs.onSurface
                         )
                         Text(
                             text = when {
-                                isScanning -> "Verifying archives, permissions & coverage…"
-                                report == null -> "Tap scan to inspect backup readiness"
-                                report.issues.none { it.severity != HealthSeverity.OK } -> "All critical checks passed"
-                                else -> "${report.issues.count { it.severity == HealthSeverity.CRITICAL }} critical · ${report.issues.count { it.severity == HealthSeverity.WARNING }} warnings"
+                                isScanning -> "Verifying backups, permissions & storage…"
+                                report == null -> "Tap scan to verify backups and readiness"
+                                report.issues.none { it.severity != HealthSeverity.OK } -> "All checks passed"
+                                else -> {
+                                    val crit = report.issues.count { it.severity == HealthSeverity.CRITICAL }
+                                    val warn = report.issues.count { it.severity == HealthSeverity.WARNING }
+                                    when {
+                                        crit > 0 && warn > 0 -> "$crit critical · $warn warning(s)"
+                                        crit > 0 -> "$crit critical issue(s)"
+                                        else -> "$warn warning(s)"
+                                    }
+                                }
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
@@ -436,7 +445,7 @@ fun HealthScanModalSheet(
                             CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
                         }
                         Text(
-                            text = "Checking SHA-256 digests, system flags & app coverage…",
+                            text = "Checking SHA-256 digests, permissions & storage…",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
@@ -444,12 +453,23 @@ fun HealthScanModalSheet(
                 }
             } else if (report != null) {
                 // Summary metrics card
-                val isHealthy = report.corruptedSnapshots == 0 && report.issues.none { it.severity == HealthSeverity.CRITICAL }
+                val hasCritical = report.corruptedSnapshots > 0 || report.issues.any { it.severity == HealthSeverity.CRITICAL }
+                val hasWarning = report.issues.any { it.severity == HealthSeverity.WARNING }
+                val isHealthy = !hasCritical && !hasWarning
                 val checkedTotal = report.verifiedSnapshots + report.corruptedSnapshots
-                val uncoveredTotal = report.missingAppsCount + report.updatedAppsCount
+                val containerBg = when {
+                    hasCritical -> vault.dangerContainer
+                    hasWarning -> vault.warningContainer
+                    else -> vault.verifiedContainer
+                }
+                val contentInk = when {
+                    hasCritical -> vault.onDangerContainer
+                    hasWarning -> vault.onWarningContainer
+                    else -> vault.onVerifiedContainer
+                }
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = if (isHealthy) vault.verifiedContainer else vault.warningContainer,
+                    color = containerBg,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -461,19 +481,27 @@ fun HealthScanModalSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Score: ${report.score}% · $checkedTotal archive(s) checked",
+                                text = when {
+                                    hasCritical -> "Action required"
+                                    hasWarning -> "Needs attention"
+                                    else -> "All backups healthy"
+                                },
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isHealthy) vault.onVerifiedContainer else vault.onWarningContainer
+                                color = contentInk
                             )
                             Text(
-                                text = "${report.verifiedSnapshots} valid · ${report.corruptedSnapshots} failed · $uncoveredTotal uncovered apps",
+                                text = if (checkedTotal > 0) "${report.verifiedSnapshots} verified · ${report.corruptedSnapshots} failed" else "No local backups checked yet",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = (if (isHealthy) vault.onVerifiedContainer else vault.onWarningContainer).copy(alpha = 0.85f)
+                                color = contentInk.copy(alpha = 0.85f)
                             )
                         }
                         StatusPill(
-                            text = if (isHealthy) "Healthy" else "Needs attention",
-                            color = if (isHealthy) vault.onVerifiedContainer else vault.onWarningContainer,
+                            text = when {
+                                hasCritical -> "Critical"
+                                hasWarning -> "Warning"
+                                else -> "Healthy"
+                            },
+                            color = contentInk,
                             containerColor = cs.surfaceContainerHigh
                         )
                     }

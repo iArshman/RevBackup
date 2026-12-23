@@ -162,7 +162,7 @@ fun BackupScanGuidedFixSheet(
                 Text("Guided Backup Recovery", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             Text(
-                "RevBackup found folder or integrity warnings (Health Score ${report.score}/100). Follow these quick steps:",
+                "RevBackup found folder or integrity issues that need attention. Follow these quick steps:",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

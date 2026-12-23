@@ -1048,20 +1048,20 @@ fun ActivityLogScreen(
 @Composable
 fun AdvancedSettingsScreen(
     overview: EnvironmentOverview,
-    config: AppEngineConfig,
+    @Suppress("UNUSED_PARAMETER") config: AppEngineConfig,
     mountsCount: Int,
     binaryStatus: CloudBinaryStatus,
     isInstallingRclone: Boolean = false,
-    verifierHealth: VerifierHealth?,
+    @Suppress("UNUSED_PARAMETER") verifierHealth: VerifierHealth? = null,
     onBack: () -> Unit,
     onOpenSysMount: () -> Unit,
     onOpenAdbTree: () -> Unit,
     onOpenDeviceBt: () -> Unit,
-    onOpenStoragePicker: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenStoragePicker: () -> Unit = {},
     onFetchCloudBinaries: () -> Unit,
     onInstallGdriveCompanion: () -> Unit,
-    onCleanVerifier: () -> Unit,
-    onVerifyAllBackups: () -> Unit
+    @Suppress("UNUSED_PARAMETER") onCleanVerifier: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onVerifyAllBackups: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val cs = MaterialTheme.colorScheme
@@ -1071,8 +1071,12 @@ fun AdvancedSettingsScreen(
         containerColor = cs.background,
         topBar = {
             SubScreenTopBar(
-                title = "Advanced Settings",
-                subtitle = if (overview.isRooted) "Root utilities, CLI engines & integrity" else "CLI engines & vault integrity",
+                title = "Advanced settings",
+                subtitle = when {
+                    overview.isRooted && RevFeatureFlags.isCloudEnabled -> "Root utilities & cloud CLI engines"
+                    overview.isRooted -> "Root utilities & system tools"
+                    else -> "Cloud CLI engines"
+                },
                 onBack = onBack
             )
         }
@@ -1128,38 +1132,6 @@ fun AdvancedSettingsScreen(
                 }
             }
 
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = "Vault & integrity",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = cs.primary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                    ConnectedGroupItem(
-                        title = "Verify all unified snapshots",
-                        subtitle = "Validate SHA-256 checksums and folder chains",
-                        icon = Icons.Rounded.Verified,
-                        iconBg = vault.verifiedContainer,
-                        iconTint = vault.onVerifiedContainer,
-                        position = ConnectedGroupPosition.TOP,
-                        onClick = onVerifyAllBackups,
-                        modifier = Modifier.testTag("advanced_verify_snapshots")
-                    )
-                    ConnectedGroupItem(
-                        title = "Verifier status",
-                        subtitle = verifierHealth?.let {
-                            if (!it.hasTell) "Clean · Play Protect / ADB verifier normal" else "Verifier flag detected · Tap to clean"
-                        } ?: "Tap to inspect and clean verifier state",
-                        icon = Icons.Rounded.CleaningServices,
-                        iconBg = cs.tertiaryContainer,
-                        iconTint = cs.onTertiaryContainer,
-                        position = ConnectedGroupPosition.BOTTOM,
-                        onClick = onCleanVerifier
-                    )
-                }
-            }
-
             if (RevFeatureFlags.isCloudEnabled) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1174,6 +1146,18 @@ fun AdvancedSettingsScreen(
                         onFetchCloudBinaries = onFetchCloudBinaries,
                         onInstallGdriveCompanion = onInstallGdriveCompanion
                     )
+                }
+            }
+
+            if (!overview.isRooted && !RevFeatureFlags.isCloudEnabled) {
+                item {
+                    VaultCard(contentPadding = PaddingValues(20.dp)) {
+                        Text(
+                            text = "Root power tools appear here when root access is active.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

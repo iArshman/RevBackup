@@ -287,7 +287,7 @@ fun LabsToolsScreen(
                     )
                     ConnectedGroupItem(
                         title = "Export settings as plain JSON",
-                        subtitle = "Unencrypted JSON for inspection or migration (use Settings → Back up & restore settings for encrypted backups)",
+                        subtitle = "Unencrypted JSON for inspection or migration (use Settings → Settings backup for encrypted backups)",
                         icon = Icons.Rounded.UploadFile,
                         iconBg = cs.primaryContainer,
                         iconTint = cs.onPrimaryContainer,

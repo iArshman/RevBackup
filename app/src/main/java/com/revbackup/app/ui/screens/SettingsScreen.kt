@@ -452,22 +452,40 @@ fun SettingsScreen(
 
         // 6. Tools
         item {
+            val showAdvancedSettings = overview.isRooted || RevFeatureFlags.isCloudEnabled
+            val healthCriticals = healthReport?.issues?.count { it.severity == HealthSeverity.CRITICAL } ?: 0
+            val healthWarnings = healthReport?.issues?.count { it.severity == HealthSeverity.WARNING } ?: 0
+            val healthIssuesTotal = healthCriticals + healthWarnings
+            val healthSubtitle = when {
+                healthReport == null -> "Verify backups and storage status"
+                healthCriticals > 0 -> "$healthCriticals critical issue(s)"
+                healthWarnings > 0 -> "$healthWarnings warning(s)"
+                else -> "All backups healthy"
+            }
             Column(verticalArrangement = Arrangement.spacedBy(groupGap)) {
                 SettingsGroupHeader("Tools")
 
                 ConnectedGroupItem(
-                    title = "Backup health check",
-                    subtitle = healthReport?.let { "Score ${it.score}%" } ?: "Backup health and coverage",
+                    title = "Backup health",
+                    subtitle = healthSubtitle,
                     icon = Icons.Rounded.HealthAndSafety,
                     iconBg = MaterialTheme.colorScheme.primaryContainer,
                     iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                     position = ConnectedGroupPosition.TOP,
-                    trailing = healthReport?.let { rep ->
+                    trailing = healthReport?.let {
                         {
                             StatusPill(
-                                text = "${rep.score}%",
-                                color = if (rep.score >= 80) vault.onVerifiedContainer else vault.onWarningContainer,
-                                containerColor = if (rep.score >= 80) vault.verifiedContainer else vault.warningContainer
+                                text = if (healthIssuesTotal == 0) "Healthy" else "$healthIssuesTotal issue${if (healthIssuesTotal == 1) "" else "s"}",
+                                color = when {
+                                    healthCriticals > 0 -> vault.onDangerContainer
+                                    healthWarnings > 0 -> vault.onWarningContainer
+                                    else -> vault.onVerifiedContainer
+                                },
+                                containerColor = when {
+                                    healthCriticals > 0 -> vault.dangerContainer
+                                    healthWarnings > 0 -> vault.warningContainer
+                                    else -> vault.verifiedContainer
+                                }
                             )
                         }
                     },
@@ -478,13 +496,14 @@ fun SettingsScreen(
                     modifier = Modifier.testTag("settings_health_check")
                 )
                 ConnectedGroupItem(
-                    title = "Back up & restore settings",
+                    title = "Settings backup",
                     subtitle = "Export and import preferences",
                     icon = Icons.Rounded.ImportExport,
                     iconBg = vault.verifiedContainer,
                     iconTint = vault.onVerifiedContainer,
                     position = ConnectedGroupPosition.MIDDLE,
-                    onClick = { showConfigPortabilityDialog = true }
+                    onClick = { showConfigPortabilityDialog = true },
+                    modifier = Modifier.testTag("settings_portability")
                 )
                 ConnectedGroupItem(
                     title = "RevLogger",
@@ -502,20 +521,22 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Science,
                     iconBg = MaterialTheme.colorScheme.tertiaryContainer,
                     iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    position = ConnectedGroupPosition.MIDDLE,
+                    position = if (showAdvancedSettings) ConnectedGroupPosition.MIDDLE else ConnectedGroupPosition.BOTTOM,
                     onClick = onOpenLabsTools,
                     modifier = Modifier.testTag("settings_labs_tools")
                 )
-                ConnectedGroupItem(
-                    title = "Advanced settings",
-                    subtitle = "Integrity and diagnostics",
-                    icon = Icons.Rounded.Tune,
-                    iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    position = ConnectedGroupPosition.BOTTOM,
-                    onClick = onOpenAdvancedSettings,
-                    modifier = Modifier.testTag("settings_advanced_button")
-                )
+                if (showAdvancedSettings) {
+                    ConnectedGroupItem(
+                        title = "Advanced settings",
+                        subtitle = if (overview.isRooted) "Root utilities and system tools" else "Cloud CLI engines",
+                        icon = Icons.Rounded.Tune,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        position = ConnectedGroupPosition.BOTTOM,
+                        onClick = onOpenAdvancedSettings,
+                        modifier = Modifier.testTag("settings_advanced_button")
+                    )
+                }
             }
         }
 
