@@ -284,7 +284,8 @@ object BackupHealthScanner {
 
     private fun detectIncompleteBackupFolders(store: RevVaultStore): List<String> {
         val incomplete = mutableListOf<String>()
-        val roots = store.allBackupRoots().filter { it.exists() && it.isDirectory }
+        val roots = store.allBackupRoots().flatMap { store.unifiedStore.withUserRoots(it) }
+            .filter { it.exists() && it.isDirectory }
         val v3KindDirs = setOf("apps", "phone_data", "folders")
         val v3FlatKindDirs = setOf(
             "adb",
@@ -293,7 +294,7 @@ object BackupHealthScanner {
             "rcs", "dns", "settings", "system_settings",
             "bundle", "special"
         )
-        val ignoredTopDirs = setOf("saved_apks", "exports", "cloud_stage")
+        val ignoredTopDirs = setOf("saved_apks", "exports", "cloud_stage", "revbackup_apk")
         val nowMs = System.currentTimeMillis()
 
         fun inspectSnapshotDir(snap: File, labelPath: String) {

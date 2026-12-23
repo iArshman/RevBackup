@@ -22,8 +22,8 @@ android {
     applicationId = "com.revbackup.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 100
-    versionName = "1.0"
+    versionCode = 101
+    versionName = "1.0.1"
 
     val hasBundledRclone =
       file("src/main/jniLibs/arm64-v8a/librclone.so").isFile ||

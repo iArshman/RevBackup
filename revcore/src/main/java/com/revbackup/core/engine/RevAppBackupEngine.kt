@@ -317,7 +317,8 @@ class RevAppBackupEngine(
             val backupDir = unified.allocateBackupDir(
                 kind = BackupKind.APP,
                 scopeId = app.packageName,
-                suffixHint = app.versionCode.toString()
+                suffixHint = app.versionCode.toString(),
+                baseRoot = unified.userRoot(request.userId)
             )
             allocatedDir = backupDir
 

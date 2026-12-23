@@ -156,6 +156,7 @@ internal class RevEngineImpl(private val env: EngineEnvironment) : RevEngine, Re
         withContext(Dispatchers.IO) {
             val prefs = runCatching { env.readHostPrefs() }.getOrNull()
             if (prefs != null) PrivilegeManager.setPreferredMode(prefs.preferredAccessMode)
+            runCatching { com.revbackup.core.store.SelfApkExporter.export(env.appContext, store.backupsRoot) }
             val privState = PrivilegeManager.resolveState(
                 env.appContext,
                 forceRefresh = reattachOps,
@@ -223,7 +224,7 @@ internal class RevEngineImpl(private val env: EngineEnvironment) : RevEngine, Re
 
     private suspend fun listAppsInternal(userId: Int): Pair<List<AppEntry>, List<BackupRecord>> = withContext(Dispatchers.IO) {
         val cfg = store.readConfig()
-        val backups = browser.listLocalBackups()
+        val backups = com.revbackup.core.store.BackupUserFilter.filter(env.appContext, browser.listLocalBackups(), userId)
         val backupCounts = backups.groupBy { it.packageName }.mapValues { (_, list) ->
             list.size to list.maxByOrNull { it.createdAt }?.createdAt
         }
@@ -267,7 +268,7 @@ internal class RevEngineImpl(private val env: EngineEnvironment) : RevEngine, Re
             withContext(Dispatchers.IO) {
                 val cachedApps = store.indexRepository.getCachedApps(userId)
                     .filterNot { isSelfPackage(it.packageName) }
-                val cachedBackups = store.indexRepository.getCachedSnapshots()
+                val cachedBackups = com.revbackup.core.store.BackupUserFilter.filter(env.appContext, store.indexRepository.getCachedSnapshots(), userId)
                 cachedApps to cachedBackups
             }
         }

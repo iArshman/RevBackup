@@ -452,7 +452,8 @@ class RevBackupViewModel(application: Application) : AndroidViewModel(applicatio
                     if (cached.isEmpty() && st.isLoading) {
                         st
                     } else {
-                        val grouped = cached.groupBy { it.packageName }
+                        val visible = com.revbackup.core.store.BackupUserFilter.filter(getApplication<Application>(), cached, st.selectedUserId)
+                        val grouped = visible.groupBy { it.packageName }
                         val updatedApps = if (st.apps.isEmpty()) st.apps else st.apps.map { app ->
                             val pkgBackups = grouped[app.packageName].orEmpty()
                             val latest = pkgBackups.maxByOrNull { it.createdAt }
@@ -464,7 +465,7 @@ class RevBackupViewModel(application: Application) : AndroidViewModel(applicatio
                         val updatedInspected = st.inspectedApp?.let { curr ->
                             updatedApps.firstOrNull { it.packageName == curr.packageName } ?: curr
                         }
-                        st.copy(backups = cached, apps = updatedApps, inspectedApp = updatedInspected)
+                        st.copy(backups = visible, apps = updatedApps, inspectedApp = updatedInspected)
                     }
                 }
             }

@@ -171,7 +171,7 @@ object RevMultipleBackupEngine {
             options.keepLatest -> 1
             else -> 0
         }
-        filtered.groupBy { it.scopeId }.forEach { (_, list) ->
+        filtered.groupBy { "${it.userId}:${it.scopeId}" }.forEach { (_, list) ->
             val sorted = list.sortedByDescending { it.createdAtMs }
             sorted.forEachIndexed { idx, mf ->
                 if (effectiveKeepCount > 0 && idx < effectiveKeepCount) {

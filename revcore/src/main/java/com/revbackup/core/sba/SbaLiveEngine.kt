@@ -516,7 +516,7 @@ object SbaLiveEngine {
             val partLimits = request.perPartSizeLimits ?: cfg.perPartSizeLimits
             val nowMs = System.currentTimeMillis()
             val dir = SbaLayoutManager.allocateBackupDir(
-                store.unifiedStore.kindRoot(BackupKind.APP),
+                store.unifiedStore.kindRoot(BackupKind.APP, store.unifiedStore.userRoot(request.userId)),
                 app.packageName,
                 nowMs
             )
@@ -743,7 +743,7 @@ object SbaLiveEngine {
             val partLimits = request.perPartSizeLimits ?: cfg.perPartSizeLimits
             val nowMs = System.currentTimeMillis()
             val dir = SbaLayoutManager.allocateBackupDir(
-                store.unifiedStore.kindRoot(BackupKind.APP),
+                store.unifiedStore.kindRoot(BackupKind.APP, store.unifiedStore.userRoot(request.userId)),
                 app.packageName,
                 nowMs
             )

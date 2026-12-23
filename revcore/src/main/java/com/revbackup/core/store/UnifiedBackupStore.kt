@@ -47,8 +47,21 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
     )
     private val reservedDirs = setOf(
         ".paths", ".special", ".special_backups", ".adb_backups",
-        ".config_exports", ".snapshot_repos", "apps", "phone_data", "folders", "adb"
+        ".config_exports", ".snapshot_repos", "apps", "phone_data", "folders", "adb", SelfApkExporter.DIR_NAME
     ) + phoneDataCategoryDirs
+
+    private val userDirRegex = Regex("user_\\d+")
+
+    /** Root for one Android user's app backups: the vault root for user 0, `user_<id>/` for others. */
+    fun userRoot(userId: Int, baseRoot: File = vault.backupsRoot): File =
+        if (userId > 0) File(baseRoot, "user_$userId").also { it.mkdirs(); vault.ensureNoMedia(it) } else baseRoot
+
+    /** A backup root plus every per-user sub-root inside it. */
+    fun withUserRoots(root: File): List<File> =
+        listOf(root) + root.listFiles()?.filter { it.isDirectory && userDirRegex.matches(it.name) }.orEmpty()
+
+    private fun isPackageDirName(name: String): Boolean =
+        name !in reservedDirs && !name.startsWith(".") && !userDirRegex.matches(name)
 
     private fun utcStampNow(): String =
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).apply {
@@ -110,12 +123,12 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
                 }
             }
         }
-        for (root in vault.allBackupRoots()) {
+        for (root in vault.allBackupRoots().flatMap { withUserRoots(it) }) {
             if (!root.isDirectory) continue
             for (pkgDir in File(root, BackupKind.APP.rootSubdir).listFiles()?.filter { it.isDirectory }.orEmpty()) {
                 for (child in pkgDir.listFiles().orEmpty()) sweepDir(child)
             }
-            for (pkgDir in root.listFiles()?.filter { it.isDirectory && it.name !in reservedDirs && !it.name.startsWith(".") }.orEmpty()) {
+            for (pkgDir in root.listFiles()?.filter { it.isDirectory && isPackageDirName(it.name) }.orEmpty()) {
                 for (child in pkgDir.listFiles().orEmpty()) {
                     if (!child.isDirectory || child.name.startsWith(".")) continue
                     if (isPendingBackupDir(child)) {
@@ -509,9 +522,24 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         strategy: BackupRetentionStrategy,
         nowMs: Long = System.currentTimeMillis()
     ): Int = withContext(Dispatchers.IO) {
-        val all = listBackups(kind, scopeId, refreshIndex = false)
+        val perUser = listBackups(kind, scopeId, refreshIndex = false)
             .filter { !isPendingBackupDir(File(it.ref)) }
             .sortedByDescending { it.createdAtMs }
+            .groupBy { it.userId }
+        var total = 0
+        for (userBackups in perUser.values) {
+            total += applyRetentionForUser(kind, scopeId, userBackups, strategy, nowMs)
+        }
+        total
+    }
+
+    private suspend fun applyRetentionForUser(
+        kind: BackupKind,
+        scopeId: String,
+        all: List<UnifiedManifest>,
+        strategy: BackupRetentionStrategy,
+        nowMs: Long
+    ): Int {
         val protectedByFlag = all.filter { it.locked || it.pinned }
         val candidates = all.filter { !it.locked && !it.pinned }
 
@@ -641,7 +669,7 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         if (removed > 0) {
             vault.appendAudit("prune", "$kind/$scopeId", "ok", "Pruned $removed old backup(s)", "ERR_NONE")
         }
-        removed
+        return removed
     }
 
     private fun hasApkPart(mf: UnifiedManifest): Boolean =
@@ -673,7 +701,7 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
             collected.add(parsed)
         }
 
-        for (root in vault.allBackupRoots()) {
+        for (root in vault.allBackupRoots().flatMap { withUserRoots(it) }) {
             // 1. Canonical unified tree: apps/<pkg>/<backupId>
             if (kind == null || kind == BackupKind.APP) {
                 File(root, BackupKind.APP.rootSubdir).listFiles()?.filter { it.isDirectory }?.forEach { pkgDir ->
@@ -682,7 +710,7 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
                     }
                 }
                 // Legacy app layout: <root>/<pkg>/<ts>_<ver>
-                root.listFiles()?.filter { it.isDirectory && it.name !in reservedDirs && !it.name.startsWith(".") }?.forEach { pkgDir ->
+                root.listFiles()?.filter { it.isDirectory && isPackageDirName(it.name) }?.forEach { pkgDir ->
                     if (scopeId.isNullOrBlank() || pkgDir.name == scopeId) {
                         pkgDir.listFiles()?.forEach { snapDir -> tryAdd(snapDir, BackupKind.APP) }
                     }

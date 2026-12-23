@@ -510,7 +510,7 @@ class RevLabsToolsEngine(
      */
     suspend fun scanLocalAppBackupsDiagnostic(): String = withContext(Dispatchers.IO) {
         val roots = buildList {
-            add(File(store.backupsRoot, "apps"))
+            store.unifiedStore.withUserRoots(store.backupsRoot).forEach { add(File(it, "apps")) }
             val legacy = File(store.backupsRoot, "backups")
             if (legacy.exists()) add(legacy)
         }
