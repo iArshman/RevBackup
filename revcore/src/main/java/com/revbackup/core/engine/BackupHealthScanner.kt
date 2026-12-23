@@ -282,7 +282,7 @@ object BackupHealthScanner {
         )
     }
 
-    private fun detectIncompleteBackupFolders(store: RevVaultStore): List<String> {
+    internal fun detectIncompleteBackupFolders(store: RevVaultStore): List<String> {
         val incomplete = mutableListOf<String>()
         val roots = store.allBackupRoots().flatMap { store.unifiedStore.withUserRoots(it) }
             .filter { it.exists() && it.isDirectory }
@@ -306,19 +306,29 @@ object BackupHealthScanner {
                 }
                 return
             }
-            val hasAnyManifest = File(snap, "manifest.json").exists() ||
-                File(snap, "meta.rvb2").exists() ||
-                File(snap, "manifest.json.rvb2").exists() ||
-                File(snap, ".manifest").exists()
+            val mfFile = File(snap, "manifest.json")
+            val sbaMetaFile = File(snap, com.revbackup.core.sba.SbaLayoutManager.METADATA_FILE_NAME)
+            val hasAnyManifest = com.revbackup.core.crypto.RevSealedMetadata.isEncryptedMetadataFile(mfFile) ||
+                com.revbackup.core.crypto.RevSealedMetadata.isEncryptedMetadataFile(sbaMetaFile)
             val hasArchiveFile = snap.listFiles()?.any { f ->
-                f.isFile && f.name != "meta.rvb2" && f.name != "manifest.json.rvb2" && (
+                f.isFile && f.length() > 0L &&
+                    f.name != "manifest.json" &&
+                    f.name != com.revbackup.core.sba.SbaLayoutManager.METADATA_FILE_NAME && (
                     f.name.endsWith(".apk") ||
                         f.name.endsWith(".zip") ||
                         f.name.endsWith(".tar") ||
                         f.name.endsWith(".zst") ||
                         f.name.endsWith(".lz4") ||
                         f.name.endsWith(".gz") ||
-                        f.name.endsWith(".rvb2")
+                        f.name.endsWith(".rvb2") ||
+                        f.name.endsWith(".app") ||
+                        f.name.endsWith(".dat") ||
+                        f.name.endsWith(".extdat") ||
+                        f.name.endsWith(".exp") ||
+                        f.name.endsWith(".med") ||
+                        f.name.endsWith(".splits") ||
+                        f.name.endsWith(".libs") ||
+                        f.name.endsWith(".extra")
                     )
             } == true
             val hasMirrorOrSnapshotPayload = File(snap, "mirror_data").isDirectory ||

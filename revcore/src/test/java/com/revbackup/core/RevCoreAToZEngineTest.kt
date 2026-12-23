@@ -184,7 +184,11 @@ class RevCoreAToZEngineTest {
             .put("archive_file", "apk.zip.rvb2")
             .put("sha256", sha)
             .put("encrypted", true)
-        File(backupDir, "manifest.json").writeText(manifest.toString(2))
+        com.revbackup.core.crypto.RevSealedMetadata.writeJsonAtomic(
+            File(backupDir, "manifest.json"),
+            manifest,
+            "audit-secret-pass"
+        )
 
         // 4a. Valid encrypted zip verifies cleanly
         val okRes = inspector.verifyOrTestRestore(backupDir.absolutePath, "audit-secret-pass") { _, _, _ -> }
@@ -196,7 +200,11 @@ class RevCoreAToZEngineTest {
         tamperedBytes[tamperedBytes.lastIndex] = (tamperedBytes[tamperedBytes.lastIndex].toInt() xor 0xFF).toByte()
         encZip.writeBytes(tamperedBytes)
         manifest.put("sha256", store.sha256Public(encZip))
-        File(backupDir, "manifest.json").writeText(manifest.toString(2))
+        com.revbackup.core.crypto.RevSealedMetadata.writeJsonAtomic(
+            File(backupDir, "manifest.json"),
+            manifest,
+            "audit-secret-pass"
+        )
 
         val tamperRes = inspector.verifyOrTestRestore(backupDir.absolutePath, "audit-secret-pass") { _, _, _ -> }
         assertTrue("Tampered final GCM tag in encrypted ZIP MUST fail verification", tamperRes.isFailure)

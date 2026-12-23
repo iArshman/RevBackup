@@ -51,7 +51,8 @@ class RevPhase3AndPowerFeaturesTest {
 
         fun createFakeSnap(ts: String, createdAtIso: String): File {
             val dir = File(store.backupsRoot, "apps/com.demo.app/$ts").apply { mkdirs() }
-            File(dir, "manifest.json").writeText(
+            com.revbackup.core.crypto.RevSealedMetadata.writeJsonAtomic(
+                File(dir, "manifest.json"),
                 JSONObject()
                     .put("package_name", "com.demo.app")
                     .put("label", "Demo")
@@ -59,8 +60,8 @@ class RevPhase3AndPowerFeaturesTest {
                     .put("version_code", 1L)
                     .put("created_at", createdAtIso)
                     .put("size_bytes", 128L)
-                    .put("items", JSONArray(listOf("apk")))
-                    .toString()
+                    .put("items", JSONArray(listOf("apk"))),
+                ""
             )
             return dir
         }

@@ -90,34 +90,13 @@ class RevVaultBrowserEngine(private val store: RevVaultStore) {
     suspend fun getLocalBackupDetailInfo(ref: String, passphrase: String = ""): BackupDetailInfo? =
         withContext(Dispatchers.IO) {
             val dir = File(ref)
-            val mf = unified.inspectBackup(ref, passphrase) ?: return@withContext null
-            val sealedFile = File(dir, com.revbackup.core.crypto.RevSealedMetadata.SEALED_META_FILE)
-            val hasSealed = sealedFile.exists()
-            val candidates = if (passphrase.isNotBlank()) {
-                listOf(passphrase)
-            } else {
-                store.resolveCandidatePasswords(mf.scopeId, "")
+            val resolved = unified.inspectBackupWithStoredKeys(dir, explicitPassphrase = passphrase)
+                ?: unified.inspectBackup(ref, passphrase)
+                ?: return@withContext null
+            if (!resolved.metadataUnlocked && passphrase.isNotBlank()) {
+                throw SecurityException("ERR_WRONG_PASSWORD: Wrong password for encrypted backup metadata")
             }
-            var unlockedPass = ""
-            var didUnseal = !mf.encrypted || !hasSealed
-            if (hasSealed) {
-                val manifestFile = File(dir, "manifest.json")
-                val pubJson = runCatching { org.json.JSONObject(manifestFile.readText()) }.getOrNull()
-                if (pubJson != null) {
-                    for (cand in candidates) {
-                        if (cand.isBlank()) continue
-                        val (_, ok) = com.revbackup.core.crypto.RevSealedMetadata.unsealManifest(dir, pubJson, cand, strict = false)
-                        if (ok) {
-                            unlockedPass = cand
-                            didUnseal = true
-                            break
-                        }
-                    }
-                }
-            }
-            val effectivePass = unlockedPass.ifBlank { passphrase }
-            val resolved = if (effectivePass != passphrase) unified.inspectBackup(ref, effectivePass) ?: mf else mf
-            val info = resolved.toBackupDetailInfo(unlocked = didUnseal)
+            val info = resolved.toBackupDetailInfo(unlocked = resolved.metadataUnlocked)
             info.copy(
                 deviceSdk = if (info.deviceSdk > 0) info.deviceSdk else Build.VERSION.SDK_INT,
                 deviceAbi = info.deviceAbi.ifBlank { RootShell.primaryAbi() },
@@ -411,6 +390,13 @@ class RevVaultBrowserEngine(private val store: RevVaultStore) {
             val initialMf = unified.inspectBackupWithStoredKeys(dir, BackupKind.FOLDER, passphrase)
                 ?: unified.inspectBackup(ref, passphrase)
                 ?: error("ERR_BAD_REF: Path manifest missing")
+            if (!initialMf.metadataUnlocked) {
+                if (passphrase.isNotBlank()) {
+                    throw SecurityException("ERR_WRONG_PASSWORD: Wrong password for encrypted backup metadata")
+                } else {
+                    throw SecurityException("ERR_PASSPHRASE_REQUIRED: Passphrase required to decrypt backup metadata")
+                }
+            }
             val candidatePasses = store.resolveCandidatePasswords(initialMf.scopeId.ifBlank { "folder" }, passphrase)
             val targetPath = customTargetPath.ifBlank { initialMf.folderMeta?.sourcePath.orEmpty() }
             if (targetPath.isBlank()) error("ERR_BAD_REF: Source path missing in manifest")
@@ -437,9 +423,8 @@ class RevVaultBrowserEngine(private val store: RevVaultStore) {
             val isEncrypted = initialMf.encrypted || RevVaultCrypto.isEncryptedContainer(preliminaryArchive)
             val effectivePass = if (isEncrypted) {
                 val targetProbe = when {
-                    File(dir, com.revbackup.core.crypto.RevSealedMetadata.SEALED_META_FILE).exists() ->
-                        File(dir, com.revbackup.core.crypto.RevSealedMetadata.SEALED_META_FILE)
                     preliminaryArchive.exists() -> preliminaryArchive
+                    File(dir, "manifest.json").exists() -> File(dir, "manifest.json")
                     else -> null
                 }
                 if (targetProbe != null) {
@@ -641,13 +626,19 @@ class RevVaultBrowserEngine(private val store: RevVaultStore) {
                 put("schedules", if (schedulesFile.exists()) JSONArray(schedulesFile.readText()) else JSONArray())
                 put("creds", store.exportCredentialsBundleSync(includeCustomSecrets = true))
             }
-            val tmpPlain = File(context.cacheDir, "cfg_export_${System.currentTimeMillis()}.json")
-            tmpPlain.writeText(bundle.toString(2))
             val outFile = File(configExportsDir, "revbackup-config-${stampNow()}.vdbcfg.enc")
+            val encryptedBytes = RevVaultCrypto.encryptBytes(
+                plaintext = bundle.toString(2).toByteArray(Charsets.UTF_8),
+                passphrase = passphrase,
+                role = RevVaultCrypto.ROLE_CONFIG
+            )
+            outFile.parentFile?.mkdirs()
+            val tmpEnc = File(outFile.parentFile, ".${outFile.name}.tmp")
             try {
-                encryptFileAesGcm(tmpPlain, outFile, passphrase)
+                tmpEnc.writeBytes(encryptedBytes)
+                RevPosixFs.atomicReplaceFile(tmpEnc, outFile, fsyncFile = true)
             } finally {
-                tmpPlain.delete()
+                if (tmpEnc.exists()) runCatching { tmpEnc.delete() }
             }
             appendAudit("config-export", outFile.name, "ok", "Exported encrypted configuration (${RevFormatters.formatBytes(outFile.length())})", "ERR_NONE")
             ConfigExportEntry(outFile.absolutePath, outFile.name, outFile.length())
@@ -664,20 +655,15 @@ class RevVaultBrowserEngine(private val store: RevVaultStore) {
         runCatching {
             val enc = File(ref)
             if (!enc.exists()) error("ERR_BAD_REF: Config export file not found")
-            val tmpPlain = File(context.cacheDir, "cfg_import_${System.currentTimeMillis()}.json")
-            try {
-                decryptFileAesGcm(enc, tmpPlain, passphrase)
-                val obj = JSONObject(tmpPlain.readText())
-                obj.optJSONObject("config")?.let { RevPosixFs.writeTextAtomic(configFile, it.toString(2)) }
-                obj.optJSONArray("dests")?.let { RevPosixFs.writeTextAtomic(destsFile, it.toString(2)) }
-                obj.optJSONArray("remotes")?.let { RevPosixFs.writeTextAtomic(remotesFile, it.toString(2)) }
-                obj.optJSONArray("schedules")?.let { RevPosixFs.writeTextAtomic(schedulesFile, it.toString(2)) }
-                store.importCredentialsBundleSync(obj.optJSONObject("creds"))
-                appendAudit("config-import", enc.name, "ok", "Merged encrypted config archive", "ERR_NONE")
-                "Imported configuration from ${enc.name}"
-            } finally {
-                tmpPlain.delete()
-            }
+            val plainBytes = RevVaultCrypto.decryptBytes(enc.readBytes(), passphrase)
+            val obj = JSONObject(String(plainBytes, Charsets.UTF_8))
+            obj.optJSONObject("config")?.let { RevPosixFs.writeTextAtomic(configFile, it.toString(2)) }
+            obj.optJSONArray("dests")?.let { RevPosixFs.writeTextAtomic(destsFile, it.toString(2)) }
+            obj.optJSONArray("remotes")?.let { RevPosixFs.writeTextAtomic(remotesFile, it.toString(2)) }
+            obj.optJSONArray("schedules")?.let { RevPosixFs.writeTextAtomic(schedulesFile, it.toString(2)) }
+            store.importCredentialsBundleSync(obj.optJSONObject("creds"))
+            appendAudit("config-import", enc.name, "ok", "Merged encrypted config archive", "ERR_NONE")
+            "Imported configuration from ${enc.name}"
         }.onFailure { if (it is CancellationException) throw it }
     }
 }

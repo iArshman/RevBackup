@@ -29,7 +29,7 @@ object RevRecoveryKit {
     }
 
     fun buildRecoveryMarkdown(
-        packageName: String = "",
+        @Suppress("UNUSED_PARAMETER") packageName: String = "",
         compression: String = "zstd",
         encrypted: Boolean = true
     ): String {
@@ -40,26 +40,25 @@ object RevRecoveryKit {
             "none", "tar" -> "tar -xf data.tar"
             else -> "zstd -dc data.tar.zst | tar -xf -"
         }
-        val pkgNote = if (packageName.isNotBlank()) " for `$packageName`" else ""
         return buildString {
             appendLine("# RevBackup Portable Recovery Guide")
             appendLine()
-            appendLine("This backup$pkgNote uses standard, open formats so you can inspect or restore it on **Linux, macOS, or Windows** without RevBackup.")
+            appendLine("This backup uses standard, open formats so you can inspect or restore it on **Linux, macOS, or Windows** without RevBackup.")
             appendLine()
             appendLine("## Container Format")
             appendLine("- **Archive:** POSIX USTAR + PAX TAR (preserves symlinks, modes, SELinux labels & POSIX xattrs)")
             appendLine("- **Compression:** `$codec` (`zstd`, `lz4`, `gzip`, or raw `tar`)")
             if (encrypted) {
                 appendLine("- **Encryption:** `RVB2` v3/v4 (RFC 9106 Argon2id + chunked AES-256-GCM) or `RVB2` v2 (PBKDF2-HMAC-SHA256 600k + AES-256-GCM)")
-                appendLine("- **Sealed Metadata:** `meta.rvb2` holds encrypted permissions, labels, AppOps, and file list.")
+                appendLine("- **Encrypted Metadata:** `manifest.json` (and `file_index.json` for incremental folders) are RVB2-encrypted with your passphrase.")
                 appendLine()
                 appendLine("## Decrypt on PC (Linux / macOS / Windows)")
-                appendLine("Install Python 3 + `cryptography` (and `argon2-cffi` for RVB2 v3 Argon2id backups):")
+                appendLine("Install Python 3 + `cryptography` (and `argon2-cffi` for RVB2 v3/v4 Argon2id backups):")
                 appendLine("```bash")
                 appendLine("pip install cryptography argon2-cffi")
                 appendLine("python3 revbackup_decrypt.py data.tar.${if (codec == "none") "" else if (codec == "gzip") "gz." else if (codec == "lz4") "lz4." else "zst."}rvb2 data.decrypted")
-                appendLine("# Decrypt sealed metadata (optional):")
-                appendLine("python3 revbackup_decrypt.py meta.rvb2 meta.json")
+                appendLine("# Decrypt backup metadata (optional):")
+                appendLine("python3 revbackup_decrypt.py manifest.json manifest.decrypted.json")
                 appendLine("```")
                 appendLine()
             }

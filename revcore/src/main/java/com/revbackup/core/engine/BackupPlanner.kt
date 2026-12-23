@@ -163,14 +163,14 @@ object BackupPlanner {
     }
 
     fun isAppUnchanged(app: AppEntry, latest: BackupRecord?): Boolean {
-        if (latest == null) return false
+        if (latest == null || !latest.metadataUnlocked) return false
         if (latest.versionCode != app.versionCode || latest.versionName != app.versionName) return false
         val baseApkLen = app.sourceDir.takeIf { it.isNotBlank() }?.let { java.io.File(it).takeIf(java.io.File::isFile)?.length() } ?: app.apkSizeBytes
         val dir = latest.ref.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
         if (dir != null && com.revbackup.core.sba.SbaLayoutManager.isSbaBackupDir(dir) &&
             !com.revbackup.core.sba.SbaLayoutManager.isLegacyBackupDir(dir)
         ) {
-            val meta = runCatching { com.revbackup.core.sba.SbaLayoutManager.readMetadata(dir) }.getOrNull()
+            val meta = com.revbackup.core.sba.SbaLayoutManager.readMetadataResultOrNull(dir)?.first
             val savedBaseLen = meta?.parts?.get(com.revbackup.core.sba.SbaContainerFormat.PART_APP)?.sizeMirrored ?: 0L
             if (savedBaseLen > 0L && baseApkLen > 0L && savedBaseLen != baseApkLen) return false
             val savedHasSplits = com.revbackup.core.sba.SbaLayoutManager.findPartFile(

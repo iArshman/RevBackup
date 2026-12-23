@@ -796,7 +796,8 @@ class RevPhoneDataEngine(
                 ?: error("ERR_BAD_REF: Special backup manifest missing")
             val archiveName = mf.parts.firstOrNull { it.archiveFile.startsWith("special") }?.archiveFile
                 ?: File(dir, "special.zip.rvb2").takeIf { it.exists() }?.name
-                ?: JSONObject(File(dir, "manifest.json").readText()).optString("archive_file", "special.zip")
+                ?: File(dir, "special.zip").takeIf { it.exists() }?.name
+                ?: "special.zip"
             val archiveFile = File(dir, archiveName)
             val encrypted = mf.encrypted || archiveFile.name.endsWith(".rvb2")
             if (!archiveFile.exists()) error("ERR_BAD_REF: Archive missing")

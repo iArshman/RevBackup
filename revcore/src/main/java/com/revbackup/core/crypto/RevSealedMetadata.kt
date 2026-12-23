@@ -1,179 +1,348 @@
 package com.revbackup.core.crypto
 
 import com.revbackup.core.archive.RevPosixFs
-import com.revbackup.core.security.RevSecurityGuards
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.Arrays
+import java.util.UUID
 
 /**
- * Seals sensitive backup manifest metadata (permissions, AppOps, SSAID, notification policy XML,
- * accessibility/notification listeners, shared libs, file list, notes/tags) into an Argon2id +
- * AES-256-GCM encrypted sidecar (`meta.rvb2`) so encrypted backups reveal nothing on storage or cloud
- * without the passphrase, while keeping minimal non-sensitive listing fields in `manifest.json`.
+ * Whole-file RVB2 metadata encryption and decryption using [RevVaultCrypto] (`ROLE_METADATA`).
+ *
+ * Policy:
+ * - Backups with a user password encrypt metadata files (`metadata.json`, `manifest.json`,
+ *   `file_index.json`) with that password using RVB2 v4 session-subkey caching so listing many
+ *   backups does not run Argon2id once per backup.
+ * - Backups without a password obfuscate metadata files with a fixed app key and fixed salt
+ *   (Argon2id runs at most once per process lifetime; each write still uses a fresh random 8-byte
+ *   nonce prefix and unique HKDF-SHA256 subkey). This is obfuscation only: callers must NEVER
+ *   label such backups as "encrypted" or "protected" in the UI.
+ * - No plain-text metadata copy is ever written to disk (including temp files), and no plain-text
+ *   fallback reader exists.
  */
 object RevSealedMetadata {
-    const val SEALED_META_FILE = "meta.rvb2"
+    /**
+     * Fixed app-level obfuscation key used ONLY when a backup has no user password.
+     * Treated as obfuscation only — never presented as user encryption in the UI.
+     */
+    internal const val APP_OBFUSCATION_KEY = "revbackup-meta-obf-v1-fixed-app-key"
 
-    val SENSITIVE_KEYS: Set<String> = setOf(
-        "title",
-        "label",
-        "granted_permissions",
-        "denied_permissions",
-        "requested_permissions_count",
-        "appops",
-        "appops_count",
-        "appops_uid",
-        "ssaid",
-        "has_ssaid",
-        "netpolicy",
-        "uid_netpolicy_mask",
-        "battery_whitelist",
-        "battery_whitelisted",
-        "notification_allowed",
-        "notification_policy_xml",
-        "has_notification_policy_xml",
-        "notification_channels_summary",
-        "notification_bubbles",
-        "app_locales",
-        "app_enabled_state",
-        "magisk_denylist",
-        "accessibility_services",
-        "has_accessibility_service",
-        "notification_listeners",
-        "has_notification_listener",
-        "install_source",
-        "installer_package",
-        "shared_libs",
-        "note",
-        "tags",
-        "items",
-        "parts",
-        "items_meta",
-        "archive_file",
-        "sha256",
-        "file_list",
-        "categories",
-        "summary",
-        "display_name",
-        "source_path",
-        "saf_tree_uri",
-        "deleted_paths",
-        "paths",
-        "keystore_backend"
+    /**
+     * Fixed 16-byte salt for [APP_OBFUSCATION_KEY] so all no-password backups across devices,
+     * sessions, and reinstalls hit [RevVaultCrypto]'s KDF cache after a single Argon2id call per
+     * process lifetime while still deriving a unique HKDF-SHA256 subkey per file.
+     */
+    private val APP_OBFUSCATION_SALT: ByteArray = byteArrayOf(
+        0x52, 0x45, 0x56, 0x4D, 0x45, 0x54, 0x41, 0x31,
+        0x4F, 0x42, 0x46, 0x53, 0x41, 0x4C, 0x54, 0x01
     )
 
     /**
-     * Extracts sensitive fields from [manifest], writes them encrypted atomically to `meta.rvb2`
-     * inside [backupDir], and returns a scrubbed public `manifest.json` object with `metadata_sealed = true`.
-     * When [passphrase] is blank, returns [manifest] unmodified.
+     * Exact RVB2 v4 framing overhead for a single-chunk metadata payload (<= 256 KiB):
+     * 42-byte v4 header + 5-byte chunk framing + 16-byte AES-256-GCM tag = 63 bytes.
      */
-    fun sealManifest(
-        backupDir: File,
-        manifest: JSONObject,
-        passphrase: String
-    ): JSONObject {
-        if (passphrase.isBlank()) return manifest
-        backupDir.mkdirs()
-        val publicManifest = JSONObject(manifest.toString())
-        val secretPayload = JSONObject()
+    const val RVB2_V4_SINGLE_CHUNK_OVERHEAD_BYTES = 42 + 5 + 16
 
-        for (key in SENSITIVE_KEYS) {
-            if (publicManifest.has(key)) {
-                secretPayload.put(key, publicManifest.get(key))
-                publicManifest.remove(key)
-            }
+    data class DecryptResult(
+        val plaintext: ByteArray,
+        val matchedPassphrase: String,
+        val usedAppObfuscationKey: Boolean,
+        val usedFallbackPassword: Boolean = false
+    )
+
+    data class DecryptJsonResult(
+        val json: JSONObject,
+        val matchedPassphrase: String,
+        val usedAppObfuscationKey: Boolean,
+        val usedFallbackPassword: Boolean = false
+    )
+
+    /**
+     * Returns true iff [bytes] begins with the 4-byte `RVB2` magic header.
+     */
+    fun isRvb2Bytes(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == RevVaultCrypto.MAGIC_RVB2[0] &&
+            bytes[1] == RevVaultCrypto.MAGIC_RVB2[1] &&
+            bytes[2] == RevVaultCrypto.MAGIC_RVB2[2] &&
+            bytes[3] == RevVaultCrypto.MAGIC_RVB2[3]
+
+    /**
+     * Returns true iff [file] exists, is non-empty, and starts with the `RVB2` magic header.
+     */
+    fun isEncryptedMetadataFile(file: File): Boolean =
+        RevVaultCrypto.isEncryptedContainer(file)
+
+    /**
+     * Returns true iff [bytes] is an RVB2 v4 `ROLE_METADATA` header carrying [APP_OBFUSCATION_SALT],
+     * allowing readers to route directly to [APP_OBFUSCATION_KEY] without running Argon2id against
+     * user candidate passphrases (and vice versa for password-encrypted files).
+     */
+    fun isAppObfuscatedHeader(bytes: ByteArray): Boolean {
+        if (!isRvb2Bytes(bytes) || bytes.size < 34) return false
+        if (bytes[4] != RevVaultCrypto.FORMAT_VERSION_4) return false
+        if (bytes[5] != RevVaultCrypto.ROLE_METADATA) return false
+        for (i in 0 until 16) {
+            if (bytes[18 + i] != APP_OBFUSCATION_SALT[i]) return false
         }
-
-        val encBytes = RevVaultCrypto.encryptBytes(
-            plaintext = secretPayload.toString().toByteArray(Charsets.UTF_8),
-            passphrase = passphrase,
-            role = RevVaultCrypto.ROLE_METADATA,
-            useSessionSubkey = true
-        )
-        val targetFile = File(backupDir, SEALED_META_FILE)
-        val tmpFile = File(backupDir, ".$SEALED_META_FILE.${System.nanoTime()}.tmp")
-        try {
-            tmpFile.writeBytes(encBytes)
-            RevPosixFs.atomicReplaceFile(tmpFile, targetFile, fsyncFile = false)
-        } finally {
-            if (tmpFile.exists()) tmpFile.delete()
-        }
-
-        publicManifest.put("encrypted", true)
-        publicManifest.put("metadata_sealed", true)
-        publicManifest.put("sealed_meta_file", SEALED_META_FILE)
-        return publicManifest
+        return true
     }
 
     /**
-     * Unseals `meta.rvb2` into a merged copy of [publicManifest].
-     * Returns `(mergedManifest, unlocked)`:
-     * - If backup has no sealed metadata and does not claim `metadata_sealed`, returns `(publicManifest, true)`.
-     * - If `sealed_meta_file` attempts path traversal or is missing when `metadata_sealed == true`,
-     *   returns `(publicManifest, false)` (or throws if [strict] = true).
-     * - If passphrase is blank, wrong, or role mismatches `ROLE_METADATA`,
-     *   returns `(publicManifest, false)` (or throws if [strict] = true).
+     * Returns true iff [file] is an RVB2 file encrypted with a user password (i.e. NOT obfuscated
+     * with [APP_OBFUSCATION_SALT]).
      */
-    fun unsealManifest(
-        backupDir: File,
-        publicManifest: JSONObject,
-        passphrase: String,
-        strict: Boolean = false
-    ): Pair<JSONObject, Boolean> {
-        val declaresSealed = publicManifest.optBoolean("metadata_sealed", false) ||
-            publicManifest.has("sealed_meta_file")
-        val rawSealedName = publicManifest.optString("sealed_meta_file", SEALED_META_FILE)
-            .ifBlank { SEALED_META_FILE }
+    fun isPasswordEncryptedMetadataFile(file: File): Boolean {
+        if (!file.isFile || file.length() < 34L) return false
+        val hdr = ByteArray(34)
+        val n = runCatching { FileInputStream(file).use { it.read(hdr) } }.getOrDefault(0)
+        if (n < 34 || !isRvb2Bytes(hdr)) return false
+        return !isAppObfuscatedHeader(hdr)
+    }
 
-        // Reject directory separators or traversal in sealed_meta_file; sidecar must be a direct child file.
-        if (rawSealedName.contains('/') || rawSealedName.contains('\\') || rawSealedName.contains("..")) {
-            if (strict) {
-                throw SecurityException("ERR_UNSAFE_ARCHIVE: Invalid sealed_meta_file '$rawSealedName'")
-            }
-            return publicManifest to false
-        }
-        val sealedFile = try {
-            RevSecurityGuards.requirePathUnderTarget(backupDir, rawSealedName)
-        } catch (se: SecurityException) {
-            if (strict) throw se
-            return publicManifest to false
-        }
-
-        if (!sealedFile.exists() || !sealedFile.isFile) {
-            if (declaresSealed) {
-                if (strict) {
-                    throw SecurityException("ERR_CRYPTO: Sealed metadata file '$rawSealedName' is missing")
-                }
-                return publicManifest to false
-            }
-            return publicManifest to true
-        }
-
-        if (passphrase.isBlank()) {
-            if (strict) throw SecurityException("ERR_CRYPTO: Backup metadata is sealed; passphrase required")
-            return publicManifest to false
-        }
-
-        return try {
-            val plain = RevVaultCrypto.decryptBytes(
-                ciphertext = sealedFile.readBytes(),
+    /**
+     * Encrypts [plaintext] into an RVB2 container with [RevVaultCrypto.ROLE_METADATA].
+     * - Non-blank [passphrase]: RVB2 v4 using [RevVaultCrypto]'s session master key cache.
+     * - Blank [passphrase]: RVB2 v4 using [APP_OBFUSCATION_KEY] + [APP_OBFUSCATION_SALT]
+     *   (cached via [RevVaultCrypto.deriveRepoMasterKey] so Argon2id runs at most once per process).
+     */
+    fun encryptBytes(plaintext: ByteArray, passphrase: String): ByteArray {
+        if (passphrase.isNotBlank()) {
+            return RevVaultCrypto.encryptBytes(
+                plaintext = plaintext,
                 passphrase = passphrase,
-                expectedRole = RevVaultCrypto.ROLE_METADATA
+                role = RevVaultCrypto.ROLE_METADATA,
+                useSessionSubkey = true
             )
-            val secretJson = JSONObject(String(plain, Charsets.UTF_8))
-            val merged = JSONObject(publicManifest.toString())
-            val keys = secretJson.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                merged.put(k, secretJson.get(k))
+        }
+        val deriver = RevVaultCrypto.argon2idDeriver
+        return if (deriver != null) {
+            val masterKey = RevVaultCrypto.deriveRepoMasterKey(APP_OBFUSCATION_KEY, APP_OBFUSCATION_SALT)
+            try {
+                val baos = ByteArrayOutputStream(plaintext.size + RVB2_V4_SINGLE_CHUNK_OVERHEAD_BYTES + 16)
+                val enc = RevVaultCrypto.openEncryptingStreamWithMasterKey(
+                    rawOut = baos,
+                    masterSalt = APP_OBFUSCATION_SALT,
+                    masterKey = masterKey,
+                    role = RevVaultCrypto.ROLE_METADATA
+                )
+                try {
+                    enc.write(plaintext)
+                } catch (t: Throwable) {
+                    enc.abort()
+                    throw t
+                } finally {
+                    enc.close()
+                }
+                baos.toByteArray()
+            } finally {
+                Arrays.fill(masterKey, 0.toByte())
             }
-            merged to true
-        } catch (t: Throwable) {
-            if (strict) throw t
-            publicManifest to false
+        } else {
+            RevVaultCrypto.encryptBytes(
+                plaintext = plaintext,
+                passphrase = APP_OBFUSCATION_KEY,
+                role = RevVaultCrypto.ROLE_METADATA,
+                useSessionSubkey = true
+            )
         }
     }
 
-    fun hasSealedMetadata(backupDir: File): Boolean =
-        File(backupDir, SEALED_META_FILE).isFile
+    /**
+     * Encrypts [plaintext] in memory and writes ONLY ciphertext atomically to [target].
+     * No plain-text bytes ever touch disk (including temporary files).
+     * When [maxEncryptedBytes] > 0, enforces the limit against the final encrypted byte length
+     * before touching disk.
+     */
+    fun writeEncryptedAtomic(
+        target: File,
+        plaintext: ByteArray,
+        passphrase: String,
+        maxEncryptedBytes: Int = -1
+    ): ByteArray {
+        val encBytes = encryptBytes(plaintext, passphrase)
+        if (maxEncryptedBytes > 0) {
+            require(encBytes.size <= maxEncryptedBytes) {
+                "Encrypted metadata exceeds ${maxEncryptedBytes / 1024} KiB limit (${encBytes.size} bytes)"
+            }
+        }
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, ".${target.name}.${UUID.randomUUID().toString().take(8)}.tmp")
+        var ok = false
+        try {
+            FileOutputStream(tmp).use { fos ->
+                fos.write(encBytes)
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
+            RevPosixFs.atomicReplaceFile(tmp, target, fsyncFile = false)
+            ok = true
+            return encBytes
+        } finally {
+            if (!ok && tmp.exists()) runCatching { tmp.delete() }
+        }
+    }
+
+    fun writeJsonAtomic(
+        target: File,
+        json: JSONObject,
+        passphrase: String,
+        maxEncryptedBytes: Int = -1
+    ): ByteArray = writeEncryptedAtomic(
+        target = target,
+        plaintext = json.toString().toByteArray(Charsets.UTF_8),
+        passphrase = passphrase,
+        maxEncryptedBytes = maxEncryptedBytes
+    )
+
+    /**
+     * Decrypts an RVB2 `ROLE_METADATA` payload. Strict: rejects plain text and wrong roles.
+     * Returns `null` if [ciphertext] is not RVB2, has the wrong role, or none of the keys match.
+     */
+    fun decryptBytesOrNull(
+        ciphertext: ByteArray,
+        candidatePassphrases: List<String> = emptyList()
+    ): DecryptResult? {
+        if (!isRvb2Bytes(ciphertext)) return null
+        if (isAppObfuscatedHeader(ciphertext)) {
+            return runCatching {
+                val plain = RevVaultCrypto.decryptBytes(
+                    ciphertext = ciphertext,
+                    passphrase = APP_OBFUSCATION_KEY,
+                    expectedRole = RevVaultCrypto.ROLE_METADATA
+                )
+                DecryptResult(
+                    plaintext = plain,
+                    matchedPassphrase = "",
+                    usedAppObfuscationKey = true,
+                    usedFallbackPassword = false
+                )
+            }.getOrNull()
+        }
+
+        val distinct = candidatePassphrases.filter { it.isNotBlank() }.distinct()
+        distinct.forEachIndexed { idx, pass ->
+            val attempt = runCatching {
+                RevVaultCrypto.decryptBytes(
+                    ciphertext = ciphertext,
+                    passphrase = pass,
+                    expectedRole = RevVaultCrypto.ROLE_METADATA
+                )
+            }
+            if (attempt.isSuccess) {
+                return DecryptResult(
+                    plaintext = attempt.getOrThrow(),
+                    matchedPassphrase = pass,
+                    usedAppObfuscationKey = false,
+                    usedFallbackPassword = idx > 0
+                )
+            }
+        }
+
+        // Support PBKDF2 v2 fallback only when Argon2id was unavailable during encryption.
+        if (ciphertext.size >= 5 && ciphertext[4] != RevVaultCrypto.FORMAT_VERSION_4) {
+            val appAttempt = runCatching {
+                RevVaultCrypto.decryptBytes(
+                    ciphertext = ciphertext,
+                    passphrase = APP_OBFUSCATION_KEY,
+                    expectedRole = RevVaultCrypto.ROLE_METADATA
+                )
+            }
+            if (appAttempt.isSuccess) {
+                return DecryptResult(
+                    plaintext = appAttempt.getOrThrow(),
+                    matchedPassphrase = "",
+                    usedAppObfuscationKey = true,
+                    usedFallbackPassword = false
+                )
+            }
+        }
+        return null
+    }
+
+    /**
+     * Strict variant of [decryptBytesOrNull]: throws on plain text, wrong role, missing passphrase,
+     * or authentication failure.
+     */
+    fun decryptBytesStrict(
+        ciphertext: ByteArray,
+        candidatePassphrases: List<String> = emptyList()
+    ): DecryptResult {
+        if (!isRvb2Bytes(ciphertext)) {
+            throw IllegalArgumentException("ERR_CRYPTO: Metadata is not an encrypted RVB2 container")
+        }
+        if (ciphertext.size >= 6 && ciphertext[5] != RevVaultCrypto.ROLE_METADATA) {
+            throw SecurityException("ERR_CRYPTO: Metadata role mismatch (expected ${RevVaultCrypto.ROLE_METADATA}, got ${ciphertext[5]})")
+        }
+        decryptBytesOrNull(ciphertext, candidatePassphrases)?.let { return it }
+        if (isAppObfuscatedHeader(ciphertext)) {
+            throw SecurityException("ERR_CRYPTO: Corrupted obfuscated metadata container")
+        }
+        val distinct = candidatePassphrases.filter { it.isNotBlank() }.distinct()
+        if (distinct.isEmpty()) {
+            throw SecurityException("ERR_PASSPHRASE_REQUIRED: Passphrase required to decrypt backup metadata")
+        }
+        throw SecurityException("ERR_WRONG_PASSWORD: Wrong password for encrypted backup metadata")
+    }
+
+    fun readEncryptedBytesOrNull(
+        file: File,
+        candidatePassphrases: List<String> = emptyList(),
+        maxEncryptedBytes: Int = -1
+    ): DecryptResult? {
+        if (!file.isFile) return null
+        val len = file.length()
+        if (len <= 0L) return null
+        if (maxEncryptedBytes > 0 && len > maxEncryptedBytes.toLong()) return null
+        val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
+        return decryptBytesOrNull(raw, candidatePassphrases)
+    }
+
+    fun readEncryptedBytesStrict(
+        file: File,
+        candidatePassphrases: List<String> = emptyList(),
+        maxEncryptedBytes: Int = -1
+    ): DecryptResult {
+        require(file.isFile) { "Missing ${file.name}" }
+        val len = file.length()
+        if (maxEncryptedBytes > 0) {
+            require(len <= maxEncryptedBytes.toLong()) {
+                "Encrypted ${file.name} exceeds ${maxEncryptedBytes / 1024} KiB limit ($len bytes)"
+            }
+        }
+        return decryptBytesStrict(file.readBytes(), candidatePassphrases)
+    }
+
+    fun readJsonFileOrNull(
+        file: File,
+        candidatePassphrases: List<String> = emptyList(),
+        maxEncryptedBytes: Int = -1
+    ): DecryptJsonResult? {
+        val dec = readEncryptedBytesOrNull(file, candidatePassphrases, maxEncryptedBytes) ?: return null
+        val obj = runCatching { JSONObject(String(dec.plaintext, Charsets.UTF_8)) }.getOrNull() ?: return null
+        return DecryptJsonResult(
+            json = obj,
+            matchedPassphrase = dec.matchedPassphrase,
+            usedAppObfuscationKey = dec.usedAppObfuscationKey,
+            usedFallbackPassword = dec.usedFallbackPassword
+        )
+    }
+
+    fun readJsonFileStrict(
+        file: File,
+        candidatePassphrases: List<String> = emptyList(),
+        maxEncryptedBytes: Int = -1
+    ): DecryptJsonResult {
+        val dec = readEncryptedBytesStrict(file, candidatePassphrases, maxEncryptedBytes)
+        val obj = JSONObject(String(dec.plaintext, Charsets.UTF_8))
+        return DecryptJsonResult(
+            json = obj,
+            matchedPassphrase = dec.matchedPassphrase,
+            usedAppObfuscationKey = dec.usedAppObfuscationKey,
+            usedFallbackPassword = dec.usedFallbackPassword
+        )
+    }
 }

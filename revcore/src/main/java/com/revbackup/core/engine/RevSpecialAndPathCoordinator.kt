@@ -784,14 +784,17 @@ internal class RevSpecialAndPathCoordinator(
             val scopeKey = unifiedMf?.scopeId.orEmpty().ifBlank { "folder" }
             val candidatePasses = store.resolveCandidatePasswords(scopeKey, password)
             val primaryPass = candidatePasses.firstOrNull().orEmpty()
-            val mfFile = File(ref, "manifest.json")
-            val rawMfObj = runCatching { if (mfFile.exists()) JSONObject(mfFile.readText()) else null }.getOrNull()
-            val unsealedPair = rawMfObj?.let { raw ->
-                runCatching {
-                    RevPasswordKeyring.unsealManifestWithFallback(refDir, raw, primaryPass, candidatePasses.drop(1), strict = false)
-                }.getOrNull()
+            val unsealedPair = runCatching {
+                RevPasswordKeyring.readEncryptedManifestWithFallback(refDir, primaryPass, candidatePasses.drop(1), strict = false)
+            }.getOrNull()
+            if (unifiedMf != null && !unifiedMf.metadataUnlocked && (unsealedPair == null || !unsealedPair.unlocked)) {
+                if (password.isNotBlank()) {
+                    error("ERR_WRONG_PASSWORD: Wrong password for encrypted backup metadata")
+                } else {
+                    error("ERR_PASSPHRASE_REQUIRED: Passphrase required to decrypt backup metadata")
+                }
             }
-            val mfObj = unsealedPair?.manifest ?: rawMfObj
+            val mfObj = unsealedPair?.takeIf { it.unlocked }?.manifest
             val matchedPass = unsealedPair?.matchedPassphrase?.ifBlank { primaryPass } ?: primaryPass
             // Never try to decrypt a backup that was saved without encryption.
             val effectivePass = if (unifiedMf != null && !unifiedMf.encrypted) "" else matchedPass

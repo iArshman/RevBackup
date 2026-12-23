@@ -809,14 +809,44 @@ class RevAppBackupEngine(
                 )
             }
             val unsealStartNs = System.nanoTime()
-            val rawManifest = if (preUnsealedManifestJson != null) {
-                preUnsealedManifestJson
+            val pkgHint = preUnsealedManifestJson?.optString("package", preUnsealedManifestJson.optString("scope_id", ""))
+                ?.takeIf { it.isNotBlank() }
+                ?: dir.parentFile?.name.orEmpty()
+            val candidatePasswords = store.resolveCandidatePasswords(pkgHint, passphrase)
+            val primaryPass = candidatePasswords.firstOrNull().orEmpty()
+            val oldPasses = candidatePasswords.drop(1)
+            val effectivePass: String
+            val usedFallbackPass: Boolean
+            val rawManifest: JSONObject
+            val unifiedMf: UnifiedManifest
+            val pkg: String
+            if (preUnsealedManifestJson != null) {
+                effectivePass = preMatchedPassphrase?.takeIf { it.isNotBlank() } ?: primaryPass
+                usedFallbackPass = false
+                rawManifest = preUnsealedManifestJson
+                unifiedMf = UnifiedManifestCodec.fromJson(preUnsealedManifestJson, dir, BackupKind.APP)
+                pkg = unifiedMf.appMeta?.packageName?.ifBlank { pkgHint } ?: pkgHint
             } else {
                 val rawMfFile = File(dir, "manifest.json")
                 if (!rawMfFile.exists()) error("ERR_BAD_REF: manifest.json missing")
-                JSONObject(rawMfFile.readText())
+                val decRes = RevPasswordKeyring.readEncryptedManifestWithFallback(
+                    dir = dir,
+                    primaryPassphrase = primaryPass,
+                    oldPasswords = oldPasses,
+                    strict = true
+                ) ?: error("ERR_PASSPHRASE_REQUIRED: Failed to decrypt backup metadata")
+                effectivePass = decRes.matchedPassphrase.ifBlank { primaryPass }
+                usedFallbackPass = decRes.usedFallbackPassword
+                rawManifest = decRes.manifest
+                unifiedMf = UnifiedManifestCodec.fromJson(
+                    json = decRes.manifest,
+                    dir = dir,
+                    inferredKind = BackupKind.APP,
+                    metadataUnlocked = true,
+                    usedUserPassword = !decRes.usedAppObfuscationKey
+                )
+                pkg = unifiedMf.appMeta?.packageName?.ifBlank { pkgHint } ?: pkgHint
             }
-            val pkg = rawManifest.optString("package", rawManifest.optString("scope_id", dir.parentFile?.name.orEmpty()))
             val skipReason = RevSecurityGuards.skipReasonForPackage(
                 packageName = pkg,
                 activeMode = privilegeProvider.mode,
@@ -824,22 +854,6 @@ class RevAppBackupEngine(
             )
             if (skipReason != null) {
                 error("ERR_SKIPPED_PACKAGE: $skipReason")
-            }
-            val candidatePasswords = store.resolveCandidatePasswords(pkg, passphrase)
-            val primaryPass = candidatePasswords.firstOrNull().orEmpty()
-            val oldPasses = candidatePasswords.drop(1)
-            val effectivePass: String
-            val usedFallbackPass: Boolean
-            val unifiedMf: UnifiedManifest
-            if (preUnsealedManifestJson != null) {
-                effectivePass = preMatchedPassphrase?.takeIf { it.isNotBlank() } ?: primaryPass
-                usedFallbackPass = false
-                unifiedMf = UnifiedManifestCodec.fromJson(preUnsealedManifestJson, dir, BackupKind.APP)
-            } else {
-                val unsealRes = RevPasswordKeyring.unsealManifestWithFallback(dir, rawManifest, primaryPass, oldPasses, strict = false)
-                effectivePass = unsealRes.matchedPassphrase.ifBlank { primaryPass }
-                usedFallbackPass = unsealRes.usedFallbackPassword
-                unifiedMf = UnifiedManifestCodec.fromJson(unsealRes.manifest, dir, BackupKind.APP)
             }
             timer.record("unseal", (System.nanoTime() - unsealStartNs) / 1_000_000L)
 

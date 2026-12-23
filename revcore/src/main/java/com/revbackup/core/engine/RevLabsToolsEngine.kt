@@ -536,27 +536,36 @@ class RevLabsToolsEngine(
                             return@forEach
                         }
                         val mf = File(snapDir, "manifest.json")
-                        if (!mf.exists()) {
+                        val sbaMeta = File(snapDir, com.revbackup.core.sba.SbaLayoutManager.METADATA_FILE_NAME)
+                        val targetMeta = when {
+                            mf.isFile -> mf
+                            sbaMeta.isFile -> sbaMeta
+                            else -> null
+                        }
+                        if (targetMeta == null) {
                             missingManifestDirs++
                             issues.add("MISSING_MANIFEST: ${pkgDir.name}/${snapDir.name} (${files.size} files)")
                             return@forEach
                         }
-                        runCatching {
-                            val raw = JSONObject(mf.readText())
-                            val candidatePasses = store.resolveCandidatePasswords(pkgDir.name, "")
-                            val primary = candidatePasses.firstOrNull().orEmpty()
-                            val olds = candidatePasses.drop(1)
-                            RevPasswordKeyring.unsealManifestWithFallback(snapDir, raw, primary, olds, strict = false)
+                        if (!com.revbackup.core.crypto.RevSealedMetadata.isEncryptedMetadataFile(targetMeta)) {
+                            badManifestDirs++
+                            issues.add("CORRUPT_MANIFEST: ${pkgDir.name}/${snapDir.name} (metadata is not RVB2-encrypted)")
+                            return@forEach
+                        }
+                        val candidatePasses = store.resolveCandidatePasswords(pkgDir.name, "")
+                        val dec = com.revbackup.core.crypto.RevSealedMetadata.readJsonFileOrNull(
+                            file = targetMeta,
+                            candidatePassphrases = candidatePasses,
+                            maxEncryptedBytes = if (targetMeta == sbaMeta) com.revbackup.core.sba.SbaContainerFormat.MAX_LOCAL_METADATA_BYTES else -1
+                        )
+                        if (dec != null) {
                             validBackups++
-                        }.onFailure { err ->
-                            val msg = err.message.orEmpty()
-                            if (msg.contains("password", ignoreCase = true) || msg.contains("AEAD", ignoreCase = true) || msg.contains("decrypt", ignoreCase = true)) {
-                                lockedBackups++
-                                issues.add("WRONG_PASSWORD: ${pkgDir.name}/${snapDir.name} (Add old encryption password in Encryption settings)")
-                            } else {
-                                badManifestDirs++
-                                issues.add("CORRUPT_MANIFEST: ${pkgDir.name}/${snapDir.name} (${msg.take(90)})")
-                            }
+                        } else if (com.revbackup.core.crypto.RevSealedMetadata.isPasswordEncryptedMetadataFile(targetMeta)) {
+                            lockedBackups++
+                            issues.add("WRONG_PASSWORD: ${pkgDir.name}/${snapDir.name} (Add old encryption password in Encryption settings)")
+                        } else {
+                            badManifestDirs++
+                            issues.add("CORRUPT_MANIFEST: ${pkgDir.name}/${snapDir.name} (Failed to decrypt or parse metadata)")
                         }
                     }
                 }

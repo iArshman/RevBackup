@@ -17,13 +17,6 @@ object RevPasswordKeyring {
         val usedFallbackPassword: Boolean
     )
 
-    data class UnsealResult(
-        val manifest: JSONObject,
-        val unsealed: Boolean,
-        val matchedPassphrase: String,
-        val usedFallbackPassword: Boolean
-    )
-
     /**
      * Returns true if [err] or any nested cause in its chain is an [AEADBadTagException] or carries
      * an `ERR_WRONG_PASSWORD` marker (handles `ZipInputStream` / `ZstdInputStream` / `GZIPInputStream`
@@ -192,42 +185,49 @@ object RevPasswordKeyring {
         throw lastError ?: AEADBadTagException("ERR_WRONG_PASSWORD: Failed to decrypt with stored keys")
     }
 
+    data class DecryptManifestResult(
+        val manifest: JSONObject,
+        val unlocked: Boolean,
+        val matchedPassphrase: String,
+        val usedAppObfuscationKey: Boolean,
+        val usedFallbackPassword: Boolean
+    )
+
     /**
-     * Unseals a sealed backup manifest trying [primaryPassphrase] first, then [oldPasswords].
+     * Decrypts an RVB2-encrypted `manifest.json` inside [dir], trying [primaryPassphrase] first,
+     * then [oldPasswords] (or the app obfuscation key when the RVB2 header indicates a no-password
+     * backup). Strict: no plain-text fallback.
      */
-    fun unsealManifestWithFallback(
+    fun readEncryptedManifestWithFallback(
         dir: File,
-        rawManifest: JSONObject,
-        primaryPassphrase: String,
+        primaryPassphrase: String = "",
         oldPasswords: List<String> = emptyList(),
         strict: Boolean = false
-    ): UnsealResult {
-        if (!RevSealedMetadata.hasSealedMetadata(dir) && !rawManifest.optBoolean("metadata_sealed", false)) {
-            return UnsealResult(rawManifest, unsealed = true, matchedPassphrase = primaryPassphrase, usedFallbackPassword = false)
+    ): DecryptManifestResult? {
+        val mfFile = File(dir, "manifest.json")
+        if (!mfFile.isFile) {
+            if (strict) throw IllegalStateException("ERR_BAD_REF: manifest.json missing")
+            return null
         }
         val candidates = buildCandidates(explicitPassphrase = primaryPassphrase, oldPasswords = oldPasswords)
-        var lastError: Throwable? = null
-        candidates.forEachIndexed { idx, pass ->
-            val attempt = runCatching {
-                RevSealedMetadata.unsealManifest(dir, rawManifest, pass, strict = true)
-            }
-            if (attempt.isSuccess) {
-                val (json, ok) = attempt.getOrThrow()
-                if (ok) {
-                    return UnsealResult(
-                        manifest = json,
-                        unsealed = true,
-                        matchedPassphrase = pass,
-                        usedFallbackPassword = idx > 0
-                    )
-                }
-            } else {
-                lastError = attempt.exceptionOrNull()
-            }
+        return if (strict) {
+            val res = RevSealedMetadata.readJsonFileStrict(mfFile, candidates)
+            DecryptManifestResult(
+                manifest = res.json,
+                unlocked = true,
+                matchedPassphrase = res.matchedPassphrase,
+                usedAppObfuscationKey = res.usedAppObfuscationKey,
+                usedFallbackPassword = res.usedFallbackPassword
+            )
+        } else {
+            val res = RevSealedMetadata.readJsonFileOrNull(mfFile, candidates) ?: return null
+            DecryptManifestResult(
+                manifest = res.json,
+                unlocked = true,
+                matchedPassphrase = res.matchedPassphrase,
+                usedAppObfuscationKey = res.usedAppObfuscationKey,
+                usedFallbackPassword = res.usedFallbackPassword
+            )
         }
-        if (strict) {
-            throw lastError ?: SecurityException("ERR_WRONG_PASSWORD: Could not unseal backup metadata")
-        }
-        return UnsealResult(rawManifest, unsealed = false, matchedPassphrase = "", usedFallbackPassword = false)
     }
 }

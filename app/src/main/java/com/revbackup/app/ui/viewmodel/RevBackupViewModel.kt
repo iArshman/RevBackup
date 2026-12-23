@@ -3702,7 +3702,7 @@ class RevBackupViewModel(application: Application) : AndroidViewModel(applicatio
             val targets = byPkg.values.flatMap { list ->
                 val sorted = list.sortedByDescending { it.createdAt }
                 val candidates = if (keepLatest) sorted.drop(1) else sorted
-                candidates.filter { !it.pinned && !it.locked }
+                candidates.filter { !it.pinned && !it.locked && it.metadataUnlocked }
             }
             if (targets.isEmpty()) {
                 val msg = if (keepLatest) {

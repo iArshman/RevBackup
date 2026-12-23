@@ -248,13 +248,6 @@ object SbaLiveEngine {
         store.logTask(tag = tag, message = cleanMsg, level = level, category = "RESTORE")
     }
 
-    private fun passwordHashHex(passphrase: String): String {
-        if (passphrase.isEmpty()) return ""
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("SBA-PASS-HASH-v1:$passphrase".toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
-
     private fun copyRawApkWithSha256(src: File, dst: File): Pair<Long, String> {
         val tmp = SbaLayoutManager.tempSiblingFile(dst)
         dst.parentFile?.mkdirs()
@@ -411,8 +404,7 @@ object SbaLiveEngine {
             sizeMirrored = rawSize,
             requiredMinAppVersion = app.versionCode,
             isEncrypted = false,
-            encryptionMethod = SbaContainerFormat.ENC_NONE,
-            passwordHash = ""
+            encryptionMethod = SbaContainerFormat.ENC_NONE
         )
 
         val rawSplits = app.splitSourceDirs.ifEmpty {
@@ -448,8 +440,7 @@ object SbaLiveEngine {
                 sizeMirrored = splitsRawSize,
                 requiredMinAppVersion = app.versionCode,
                 isEncrypted = hdr.isEncrypted,
-                encryptionMethod = hdr.encryptionMethod,
-                passwordHash = if (hdr.isEncrypted) passwordHashHex(apkPassphrase.orEmpty()) else ""
+                encryptionMethod = hdr.encryptionMethod
             )
         }
 
@@ -484,8 +475,7 @@ object SbaLiveEngine {
                 sizeMirrored = libsRawSize,
                 requiredMinAppVersion = app.versionCode,
                 isEncrypted = hdr.isEncrypted,
-                encryptionMethod = hdr.encryptionMethod,
-                passwordHash = if (hdr.isEncrypted) passwordHashHex(apkPassphrase.orEmpty()) else ""
+                encryptionMethod = hdr.encryptionMethod
             )
         }
         SbaLayoutManager.pruneStaleApkSidecars(backupDir, hasSplits = hasSplits, hasLibs = hasLibs, packageName = app.packageName)
@@ -662,8 +652,7 @@ object SbaLiveEngine {
                         sizeMirrored = rawSize,
                         requiredMinAppVersion = app.versionCode,
                         isEncrypted = hdr.isEncrypted,
-                        encryptionMethod = hdr.encryptionMethod,
-                        passwordHash = if (hdr.isEncrypted) passwordHashHex(dataPass.orEmpty()) else ""
+                        encryptionMethod = hdr.encryptionMethod
                     )
                     partOutcomes.add(
                         PartOutcome(
@@ -690,13 +679,16 @@ object SbaLiveEngine {
                 dateBackupUpdated = nowMs,
                 parts = parts
             )
-            SbaLayoutManager.writeMetadataAtomic(dir, metadata)
+            val metaPass = dataPass?.takeIf { it.isNotBlank() }
+                ?: apkPass?.takeIf { it.isNotBlank() }
+                ?: if (request.encryptApk || request.encryptData) effectivePass else ""
+            SbaLayoutManager.writeMetadataAtomic(dir, metadata, passphrase = metaPass)
             if (!SbaLayoutManager.isValidBackupDir(dir)) {
                 SbaLayoutManager.cleanupIfInvalid(dir)
                 val firstErr = partOutcomes.firstOrNull { it.errorMessage.isNotBlank() }?.errorMessage
                 error(firstErr ?: "ERR_EMPTY_BACKUP: No valid SBA part files produced for ${app.packageName}")
             }
-            val manifest = SbaLayoutManager.toUnifiedManifest(metadata, dir)
+            val manifest = SbaLayoutManager.toUnifiedManifest(metadata, dir, usedUserPassword = metaPass.isNotBlank())
             runCatching { store.indexRepository.upsertUnifiedBackup(manifest) }
             onProgress(100, "done", app.packageName)
             val anyFailed = partOutcomes.any { it.status == PartOutcomeStatus.FAILED }
@@ -897,8 +889,7 @@ object SbaLiveEngine {
                                         sizeMirrored = json.optLong("bytes", 0L),
                                         requiredMinAppVersion = app.versionCode,
                                         isEncrypted = dataPass.isNotEmpty(),
-                                        encryptionMethod = if (dataPass.isNotEmpty()) SbaContainerFormat.ENC_AEGIS_256 else SbaContainerFormat.ENC_NONE,
-                                        passwordHash = if (dataPass.isNotEmpty()) passwordHashHex(dataPass) else ""
+                                        encryptionMethod = if (dataPass.isNotEmpty()) SbaContainerFormat.ENC_AEGIS_256 else SbaContainerFormat.ENC_NONE
                                     )
                                     partOutcomes.add(
                                         PartOutcome("data", "Data", PartOutcomeStatus.SUCCESS, datFile.length(), System.currentTimeMillis() - t0)
@@ -1095,7 +1086,6 @@ object SbaLiveEngine {
                             requiredMinAppVersion = app.versionCode,
                             isEncrypted = dataPass.isNotEmpty(),
                             encryptionMethod = if (dataPass.isNotEmpty()) SbaContainerFormat.ENC_AEGIS_256 else SbaContainerFormat.ENC_NONE,
-                            passwordHash = if (dataPass.isNotEmpty()) passwordHashHex(dataPass) else "",
                             fileCount = archivedFileCount,
                             contentBytes = if (!isDaemonRoot) extEstBytes else 0L
                         )
@@ -1200,13 +1190,15 @@ object SbaLiveEngine {
                 dateBackupUpdated = nowMs,
                 parts = parts
             )
-            SbaLayoutManager.writeMetadataAtomic(dir, metadata)
+            val metaPass = dataPass.ifBlank { apkPass.orEmpty() }
+                .ifBlank { if (request.encryptApk || request.encryptData) effectivePass else "" }
+            SbaLayoutManager.writeMetadataAtomic(dir, metadata, passphrase = metaPass)
             if (!SbaLayoutManager.isValidBackupDir(dir)) {
                 SbaLayoutManager.cleanupIfInvalid(dir)
                 val firstErr = partOutcomes.firstOrNull { it.errorMessage.isNotBlank() }?.errorMessage
                 error(firstErr ?: "ERR_EMPTY_BACKUP: No valid SBA part files produced for ${app.packageName}")
             }
-            val manifest = SbaLayoutManager.toUnifiedManifest(metadata, dir)
+            val manifest = SbaLayoutManager.toUnifiedManifest(metadata, dir, usedUserPassword = metaPass.isNotBlank())
             runCatching { store.indexRepository.upsertUnifiedBackup(manifest) }
             onProgress(100, "done", app.packageName)
             val anyFailed = partOutcomes.any { it.status == PartOutcomeStatus.FAILED }
@@ -1262,9 +1254,6 @@ object SbaLiveEngine {
             }.getOrDefault(false)
         if ((partMeta == null || !partMeta.isEncrypted) && !isEncryptedByHeader) {
             return ""
-        }
-        if (partMeta != null && partMeta.passwordHash.isNotBlank()) {
-            candidates.firstOrNull { passwordHashHex(it) == partMeta.passwordHash }?.let { return it }
         }
         if (candidates.size > 1 && partFile != null && isEncryptedByHeader) {
             candidates.firstOrNull { SbaContainerReader.verifyPassphraseFast(partFile, it) }?.let { return it }
@@ -1700,7 +1689,8 @@ object SbaLiveEngine {
         val timer = StageTimer()
         try {
             coroutineContext.ensureActive()
-            val meta = SbaLayoutManager.readMetadata(dir)
+            val metaCandidates = store.resolveCandidatePasswords(dir.parentFile?.name.orEmpty(), passphrase)
+            val meta = SbaLayoutManager.readMetadata(dir, passphrase = passphrase, candidatePassphrases = metaCandidates)
             val pkg = meta.packageName.ifBlank { dir.parentFile?.name.orEmpty() }
             val isDaemonRoot = silentBackend != null && RevDaemonClient.isDaemonRootUid(context, silentBackend)
             val skipReason = RevSecurityGuards.skipReasonForPackage(
@@ -1760,7 +1750,9 @@ object SbaLiveEngine {
                             appFile = SbaLayoutManager.findPartFile(fallbackDir, SbaContainerFormat.PART_APP, pkg)
                             if (appFile != null) {
                                 apkSourceDir = fallbackDir
-                                apkSourceMeta = runCatching { SbaLayoutManager.readMetadata(fallbackDir) }.getOrDefault(meta)
+                                apkSourceMeta = runCatching {
+                                    SbaLayoutManager.readMetadata(fallbackDir, passphrase = passphrase, candidatePassphrases = metaCandidates)
+                                }.getOrDefault(meta)
                             }
                         } else if (File(fallbackDir, "apk.zip").isFile) {
                             legacyFallbackZip = File(fallbackDir, "apk.zip")
@@ -2097,7 +2089,8 @@ object SbaLiveEngine {
         val timer = StageTimer()
         try {
             coroutineContext.ensureActive()
-            val meta = SbaLayoutManager.readMetadata(dir)
+            val metaCandidates = store.resolveCandidatePasswords(dir.parentFile?.name.orEmpty(), passphrase)
+            val meta = SbaLayoutManager.readMetadata(dir, passphrase = passphrase, candidatePassphrases = metaCandidates)
             val pkg = meta.packageName.ifBlank { dir.parentFile?.name.orEmpty() }
             val isDaemonRoot = RevDaemonClient.isDaemonRootUid(context, backend)
             val skipReason = RevSecurityGuards.skipReasonForPackage(

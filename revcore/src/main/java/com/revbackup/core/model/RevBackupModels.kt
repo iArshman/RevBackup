@@ -240,7 +240,8 @@ data class BackupRecord(
     val userId: Int = 0,
     val runStatus: OperationRunStatus = OperationRunStatus.SUCCESS,
     val partResults: List<PartOutcome> = emptyList(),
-    val timingSpans: Map<String, Long> = emptyMap()
+    val timingSpans: Map<String, Long> = emptyMap(),
+    val metadataUnlocked: Boolean = true
 )
 
 data class BackupRequest(
@@ -334,7 +335,8 @@ data class SpecialBackupRecord(
     val runStatus: OperationRunStatus = OperationRunStatus.SUCCESS,
     val partResults: List<PartOutcome> = emptyList(),
     val timingSpans: Map<String, Long> = emptyMap(),
-    val summary: String = ""
+    val summary: String = "",
+    val metadataUnlocked: Boolean = true
 )
 
 data class StorageVolumeInfo(
@@ -362,7 +364,8 @@ data class PathBackupRecord(
     val partResults: List<PartOutcome> = emptyList(),
     val timingSpans: Map<String, Long> = emptyMap(),
     val mode: String = "full",
-    val chainId: String = ""
+    val chainId: String = "",
+    val metadataUnlocked: Boolean = true
 )
 
 data class AdbTreeNode(
@@ -379,7 +382,8 @@ data class AdbBackupRecord(
     val mode: String,
     val paths: List<String>,
     val encrypted: Boolean = false,
-    val sizeBytes: Long = 0L
+    val sizeBytes: Long = 0L,
+    val metadataUnlocked: Boolean = true
 )
 
 data class SysMountStatus(

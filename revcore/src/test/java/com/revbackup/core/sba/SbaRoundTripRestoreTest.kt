@@ -201,8 +201,7 @@ class SbaRoundTripRestoreTest {
                         sizeMirrored = medTar.size.toLong(),
                         requiredMinAppVersion = 124L,
                         isEncrypted = pass.isNotEmpty(),
-                        encryptionMethod = if (pass.isNotEmpty()) SbaContainerFormat.ENC_AEGIS_256 else SbaContainerFormat.ENC_NONE,
-                        passwordHash = if (pass.isNotEmpty()) sha256Hex(pass) else ""
+                        encryptionMethod = if (pass.isNotEmpty()) SbaContainerFormat.ENC_AEGIS_256 else SbaContainerFormat.ENC_NONE
                     )
                 )
             )
@@ -250,8 +249,7 @@ class SbaRoundTripRestoreTest {
                     sizeMirrored = medTar.size.toLong(),
                     requiredMinAppVersion = 124L,
                     isEncrypted = true,
-                    encryptionMethod = SbaContainerFormat.ENC_AEGIS_256,
-                    passwordHash = sha256Hex("correct-password-xyz")
+                    encryptionMethod = SbaContainerFormat.ENC_AEGIS_256
                 )
             )
         )

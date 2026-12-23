@@ -1,5 +1,6 @@
 package com.revbackup.core.sba
 
+import com.revbackup.core.crypto.RevSealedMetadata
 import com.revbackup.core.store.BackupKind
 import com.revbackup.core.store.PartStatus
 import com.revbackup.core.store.RunStatus
@@ -22,9 +23,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Directory: <backupRoot>/<pkg>/<yyyyMMdd-HHmmss-XX>/ where XX = 2 distinct random uppercase letters.
  * - Part filenames: <pkg>.<part> (app, splits, libs, dat, extdat, exp, med, extra).
  * - `<pkg>.app` is a RAW APK file (starts with `PK\x03\x04`).
- * - Metadata stored in `metadata.json`.
- * - Metadata rejected if > 100 KiB.
- * - Valid backup iff metadata exists AND at least one of app/dat/extdat/exp/med exists.
+ * - Metadata stored in RVB2-encrypted `metadata.json`.
+ * - Encrypted metadata rejected if > 100 KiB.
+ * - Valid backup iff encrypted metadata exists AND at least one of app/dat/extdat/exp/med exists.
  * - Delete libs/splits archives when newer APK has none.
  */
 data class SbaPermissionState(
@@ -40,7 +41,6 @@ data class SbaPartMetadata(
     val requiredMinAppVersion: Long = 0L,
     val isEncrypted: Boolean = false,
     val encryptionMethod: Int = SbaContainerFormat.ENC_NONE,
-    val passwordHash: String = "",
     val fileCount: Long = 0L,
     val contentBytes: Long = 0L
 )
@@ -131,7 +131,6 @@ data class LocalMetadata(
                     put("requiredMinAppVersion", pm.requiredMinAppVersion)
                     put("isEncrypted", pm.isEncrypted)
                     put("encryptionMethod", pm.encryptionMethod)
-                    put("passwordHash", pm.passwordHash)
                     if (pm.fileCount > 0L) put("fileCount", pm.fileCount)
                     if (pm.contentBytes > 0L) put("contentBytes", pm.contentBytes)
                 })
@@ -139,13 +138,13 @@ data class LocalMetadata(
         })
     }
 
-    fun toJsonBytes(): ByteArray {
+    fun toJsonBytes(maxBytes: Int = SbaLayoutManager.MAX_LOCAL_METADATA_PLAIN_BYTES): ByteArray {
         var bytes = buildJsonObject(includeNotifXml = true).toString().toByteArray(Charsets.UTF_8)
-        if (bytes.size > SbaContainerFormat.MAX_LOCAL_METADATA_BYTES && notificationPolicyXml.isNotBlank()) {
+        if (bytes.size > maxBytes && notificationPolicyXml.isNotBlank()) {
             bytes = buildJsonObject(includeNotifXml = false).toString().toByteArray(Charsets.UTF_8)
         }
-        require(bytes.size <= SbaContainerFormat.MAX_LOCAL_METADATA_BYTES) {
-            "LocalMetadata exceeds 100 KiB limit (${bytes.size} bytes)"
+        require(bytes.size <= maxBytes) {
+            "LocalMetadata exceeds 100 KiB limit (${bytes.size} bytes plain, max $maxBytes bytes before RVB2 framing)"
         }
         return bytes
     }
@@ -196,7 +195,6 @@ data class LocalMetadata(
                         requiredMinAppVersion = v.optLong("requiredMinAppVersion"),
                         isEncrypted = v.optBoolean("isEncrypted"),
                         encryptionMethod = v.optInt("encryptionMethod", SbaContainerFormat.ENC_NONE),
-                        passwordHash = v.optString("passwordHash"),
                         fileCount = v.optLong("fileCount", 0L),
                         contentBytes = v.optLong("contentBytes", 0L)
                     )
@@ -231,6 +229,14 @@ data class LocalMetadata(
 
 object SbaLayoutManager {
     const val METADATA_FILE_NAME = "metadata.json"
+
+    /**
+     * Maximum plain-text JSON size that still fits inside [SbaContainerFormat.MAX_LOCAL_METADATA_BYTES]
+     * (100 KiB) after RVB2 v4 framing (`header + chunk header + AES-GCM tag`).
+     */
+    const val MAX_LOCAL_METADATA_PLAIN_BYTES =
+        SbaContainerFormat.MAX_LOCAL_METADATA_BYTES - RevSealedMetadata.RVB2_V4_SINGLE_CHUNK_OVERHEAD_BYTES
+
     private val rng = SecureRandom()
     val BACKUP_DIR_REGEX = Regex("""^\d{8}-\d{6}-([A-Z])([A-Z])$""")
 
@@ -244,6 +250,16 @@ object SbaLayoutManager {
             second = ('A'.code + rng.nextInt(26)).toChar()
         }
         return "${sdf.format(Date(timestampMs))}-$first$second"
+    }
+
+    fun parseBackupFolderTimestampMs(name: String): Long? {
+        if (!BACKUP_DIR_REGEX.matches(name)) return null
+        val stamp = name.substring(0, 15)
+        return runCatching {
+            SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse(stamp)?.time
+        }.getOrNull()
     }
 
     fun isValidBackupFolderName(name: String): Boolean {
@@ -277,23 +293,34 @@ object SbaLayoutManager {
     }
 
     private fun inferPackageName(backupDir: File): String {
+        val parentName = backupDir.parentFile?.name.orEmpty()
+        if (parentName.contains('.') && parentName != "apps") return parentName
         val metaFile = File(backupDir, METADATA_FILE_NAME)
         if (metaFile.isFile && metaFile.length() in 1L..SbaContainerFormat.MAX_LOCAL_METADATA_BYTES) {
-            val pkg = runCatching { JSONObject(metaFile.readText(Charsets.UTF_8)).optString("packageName") }
-                .getOrDefault("")
+            val dec = RevSealedMetadata.readJsonFileOrNull(
+                file = metaFile,
+                candidatePassphrases = emptyList(),
+                maxEncryptedBytes = SbaContainerFormat.MAX_LOCAL_METADATA_BYTES
+            )
+            val pkg = dec?.json?.optString("packageName").orEmpty()
             if (pkg.isNotBlank()) return pkg
         }
-        return backupDir.parentFile?.name.orEmpty()
+        return parentName
     }
 
     /**
-     * Valid iff metadata file exists AND <= 100 KiB AND at least one of
+     * Valid iff RVB2-encrypted metadata file exists AND <= 100 KiB AND at least one of
      * app/dat/extdat/exp/med part files exists in the backup directory.
+     * Works without needing the user's password so locked backups are never treated as invalid.
      */
     fun isValidBackupDir(backupDir: File): Boolean {
         if (!backupDir.isDirectory) return false
         val metaFile = File(backupDir, METADATA_FILE_NAME)
-        if (!metaFile.isFile || metaFile.length() <= 0L || metaFile.length() > SbaContainerFormat.MAX_LOCAL_METADATA_BYTES) {
+        if (!metaFile.isFile ||
+            metaFile.length() <= 0L ||
+            metaFile.length() > SbaContainerFormat.MAX_LOCAL_METADATA_BYTES ||
+            !RevSealedMetadata.isEncryptedMetadataFile(metaFile)
+        ) {
             return false
         }
         return SbaContainerFormat.VALID_PRIMARY_PARTS.any { code ->
@@ -337,36 +364,65 @@ object SbaLayoutManager {
         }
     }
 
-    fun writeMetadataAtomic(backupDir: File, metadata: LocalMetadata): File {
-        val bytes = metadata.toJsonBytes()
+    /**
+     * Encrypts [metadata] with RVB2 (`ROLE_METADATA`) and writes ONLY ciphertext atomically to
+     * `metadata.json`, enforcing the 100 KiB limit on the final encrypted file size.
+     */
+    fun writeMetadataAtomic(
+        backupDir: File,
+        metadata: LocalMetadata,
+        passphrase: String = ""
+    ): File {
+        val plainBytes = metadata.toJsonBytes(MAX_LOCAL_METADATA_PLAIN_BYTES)
         backupDir.mkdirs()
         val dest = File(backupDir, METADATA_FILE_NAME)
-        val tmp = tempSiblingFile(dest)
-        var ok = false
-        try {
-            java.io.FileOutputStream(tmp).use { fos ->
-                fos.write(bytes)
-                fos.flush()
-                runCatching { fos.fd.sync() }
-            }
-            if (!tmp.renameTo(dest)) {
-                tmp.copyTo(dest, overwrite = true)
-                tmp.delete()
-            }
-            ok = true
-            return dest
-        } finally {
-            if (!ok) tmp.delete()
-        }
+        RevSealedMetadata.writeEncryptedAtomic(
+            target = dest,
+            plaintext = plainBytes,
+            passphrase = passphrase,
+            maxEncryptedBytes = SbaContainerFormat.MAX_LOCAL_METADATA_BYTES
+        )
+        return dest
     }
 
-    fun readMetadata(backupDir: File): LocalMetadata {
+    /**
+     * Strictly decrypts and parses RVB2-encrypted `metadata.json`. Rejects plain text, wrong role,
+     * oversized files (> 100 KiB), and authentication failure.
+     */
+    fun readMetadata(
+        backupDir: File,
+        passphrase: String = "",
+        candidatePassphrases: List<String> = emptyList()
+    ): LocalMetadata {
         val metaFile = File(backupDir, METADATA_FILE_NAME)
-        require(metaFile.isFile) { "Missing $METADATA_FILE_NAME" }
-        require(metaFile.length() <= SbaContainerFormat.MAX_LOCAL_METADATA_BYTES) {
-            "LocalMetadata exceeds 100 KiB limit (${metaFile.length()} bytes)"
-        }
-        return LocalMetadata.parse(metaFile.readBytes())
+        val candidates = buildList {
+            if (passphrase.isNotBlank()) add(passphrase)
+            addAll(candidatePassphrases)
+        }.distinct()
+        val dec = RevSealedMetadata.readEncryptedBytesStrict(
+            file = metaFile,
+            candidatePassphrases = candidates,
+            maxEncryptedBytes = SbaContainerFormat.MAX_LOCAL_METADATA_BYTES
+        )
+        return LocalMetadata.parse(dec.plaintext)
+    }
+
+    /**
+     * Attempts to decrypt and parse `metadata.json` with [candidatePassphrases] (or the app
+     * obfuscation key for no-password backups). Returns `null` if locked, missing, or invalid.
+     */
+    fun readMetadataResultOrNull(
+        backupDir: File,
+        candidatePassphrases: List<String> = emptyList()
+    ): Pair<LocalMetadata, RevSealedMetadata.DecryptResult>? {
+        val metaFile = File(backupDir, METADATA_FILE_NAME)
+        val dec = RevSealedMetadata.readEncryptedBytesOrNull(
+            file = metaFile,
+            candidatePassphrases = candidatePassphrases,
+            maxEncryptedBytes = SbaContainerFormat.MAX_LOCAL_METADATA_BYTES
+        ) ?: return null
+        val parsed = runCatching { LocalMetadata.parse(dec.plaintext) }.getOrNull() ?: return null
+        return parsed to dec
     }
 
     private val nativeFallbackLogged = AtomicBoolean(false)
@@ -456,7 +512,7 @@ object SbaLayoutManager {
                 if (canon == chosenCanon) continue
                 if (isSbaBackupDir(snap) && !isLegacyBackupDir(snap)) {
                     if (findPartFile(snap, SbaContainerFormat.PART_APP, packageName) != null) {
-                        val ts = runCatching { readMetadata(snap).dateBackupUpdated }.getOrDefault(snap.lastModified())
+                        val ts = parseBackupFolderTimestampMs(snap.name) ?: snap.lastModified()
                         candidates.add(ts to snap)
                     }
                 } else if (isLegacyBackupDir(snap)) {
@@ -475,13 +531,14 @@ object SbaLayoutManager {
         backupDir.isDirectory && File(backupDir, "manifest.json").isFile
 
     /**
-     * Detects an SBA1/SBA2 layout backup directory by checking for `metadata.json`
+     * Detects an SBA1/SBA2 layout backup directory by checking for RVB2-encrypted `metadata.json`
      * (with at least one valid part file) OR any part file with `SBA1` magic.
      */
     fun isSbaBackupDir(backupDir: File): Boolean {
         if (!backupDir.isDirectory) return false
         val pkg = inferPackageName(backupDir)
-        val hasMeta = File(backupDir, METADATA_FILE_NAME).isFile
+        val metaFile = File(backupDir, METADATA_FILE_NAME)
+        val hasMeta = metaFile.isFile && RevSealedMetadata.isEncryptedMetadataFile(metaFile)
         if (hasMeta) {
             return SbaContainerFormat.VALID_PRIMARY_PARTS.any { code ->
                 findPartFile(backupDir, code, pkg) != null
@@ -506,7 +563,11 @@ object SbaLayoutManager {
         else -> partCode
     }
 
-    fun toUnifiedManifest(metadata: LocalMetadata, backupDir: File): UnifiedManifest {
+    fun toUnifiedManifest(
+        metadata: LocalMetadata,
+        backupDir: File,
+        usedUserPassword: Boolean = false
+    ): UnifiedManifest {
         val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
@@ -557,7 +618,8 @@ object SbaLayoutManager {
             createdAtMs = createdMs,
             mode = "sba2",
             compression = "zstd",
-            encrypted = anyEncrypted,
+            encrypted = anyEncrypted || usedUserPassword,
+            metadataUnlocked = true,
             locked = isLocked,
             pinned = isPinned,
             verified = true,

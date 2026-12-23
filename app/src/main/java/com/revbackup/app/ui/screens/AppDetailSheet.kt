@@ -884,11 +884,11 @@ fun AppDetailScreen(
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 }
-                                                if (rec.encrypted && !isStandardStrategy) {
+                                                if ((rec.encrypted && !isStandardStrategy) || !rec.metadataUnlocked) {
                                                     Icon(
                                                         Icons.Rounded.Lock,
-                                                        contentDescription = "Encrypted",
-                                                        tint = vault.verified,
+                                                        contentDescription = if (!rec.metadataUnlocked) "Locked · Password required" else "Encrypted",
+                                                        tint = if (!rec.metadataUnlocked) cs.error else vault.verified,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 }
@@ -1780,8 +1780,14 @@ fun AppDetailScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
-                            if (info.locked && !info.unlocked) {
+                            if (!info.unlocked) {
                                 item {
+                                    Text(
+                                        "Metadata is encrypted. Enter the backup password to unlock details.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.height(6.dp))
                                     SecretTextField(value = unlockPass, onValueChange = { unlockPass = it }, label = "Password to inspect manifest")
                                     Spacer(Modifier.height(6.dp))
                                     Button(
@@ -1998,7 +2004,8 @@ private fun AppRestoreBottomSheet(
     }
 
     val isStandardStrategy = !engineConfig.encryptionPasswordStrategy.equals("advanced", ignoreCase = true)
-    val needsManualPassInput = record.encrypted && !isStandardStrategy && !passStatus.globalSet && !passStatus.appSet
+    val needsManualPassInput = !record.metadataUnlocked ||
+        (record.encrypted && !isStandardStrategy && !passStatus.globalSet && !passStatus.appSet)
 
     val isExpressiveSheet = LocalIsM3Expressive.current
     ModalBottomSheet(

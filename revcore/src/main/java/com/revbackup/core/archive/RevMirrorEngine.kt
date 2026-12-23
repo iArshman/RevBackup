@@ -36,9 +36,9 @@ object RevMirrorEngine {
 
     private val PROTECTED_VAULT_FILES = setOf(
         "manifest.json",
-        "meta.rvb2",
-        "note.json",
+        "metadata.json",
         "file_index.json",
+        "RECOVERY.md",
         "RECOVERY.txt",
         ".protectedBackup",
         ".locked",

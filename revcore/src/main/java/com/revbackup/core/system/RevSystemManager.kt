@@ -465,15 +465,7 @@ class RevSystemManager(
 
     suspend fun loadAdbBackupIndex(ref: String): List<String> = withContext(Dispatchers.IO) {
         val dir = File(ref)
-        localEngine.unifiedStore.inspectBackupWithStoredKeys(dir, BackupKind.ADB)?.adbPaths
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { return@withContext it }
-        val mf = File(dir, "manifest.json")
-        if (!mf.exists()) return@withContext emptyList()
-        runCatching {
-            val arr = JSONObject(mf.readText()).optJSONArray("paths") ?: JSONArray()
-            (0 until arr.length()).map { arr.optString(it) }
-        }.getOrDefault(emptyList())
+        localEngine.unifiedStore.inspectBackupWithStoredKeys(dir, BackupKind.ADB)?.adbPaths.orEmpty()
     }
 
     suspend fun backupAdbPaths(
@@ -581,11 +573,14 @@ class RevSystemManager(
             val dir = File(ref)
             val candidatePasses = localEngine.resolveCandidatePasswords("adb", password)
             val unifiedMf = localEngine.unifiedStore.inspectBackupWithStoredKeys(dir, BackupKind.ADB, password)
-            val rawMf = JSONObject(File(dir, "manifest.json").readText())
+            val rawMf = com.revbackup.core.crypto.RevSealedMetadata.readJsonFileStrict(
+                file = File(dir, "manifest.json"),
+                candidatePassphrases = candidatePasses
+            ).json
             val encrypted = unifiedMf?.encrypted ?: rawMf.optBoolean("encrypted", false)
             val defaultPass = if (encrypted) candidatePasses.firstOrNull().orEmpty() else ""
 
-            val targets: List<Pair<String, File>> = if (unifiedMf != null && unifiedMf.parts.any { it.sourcePath.isNotBlank() && it.archiveFile.isNotBlank() }) {
+            val targets: List<Pair<String, File>> = if (unifiedMf != null && unifiedMf.metadataUnlocked && unifiedMf.parts.any { it.sourcePath.isNotBlank() && it.archiveFile.isNotBlank() }) {
                 unifiedMf.parts
                     .filter { it.status == PartStatus.SUCCESS && it.archiveFile.isNotBlank() && it.sourcePath.isNotBlank() }
                     .map { it.sourcePath to File(dir, it.archiveFile) }

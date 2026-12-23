@@ -1,7 +1,5 @@
 package com.revbackup.core.store
 
-import com.revbackup.core.archive.RevPosixFs
-import com.revbackup.core.crypto.RevPasswordKeyring
 import com.revbackup.core.crypto.RevSealedMetadata
 import com.revbackup.core.engine.RevVaultStore
 import com.revbackup.core.model.AdbBackupRecord
@@ -17,12 +15,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.UUID
 
 /**
  * Single authoritative backup store for ALL RevBackup artifacts (Apps, Phone Data, Folders, ADB).
@@ -181,12 +177,10 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         }
 
         val mf = File(dir, "manifest.json")
-        if (finalizeCommit && finalManifest.encrypted && passphrase.isNotBlank()) {
-            val publicJson = RevSealedMetadata.sealManifest(dir, json, passphrase)
-            writeAtomicText(mf, publicJson.toString(2))
-        } else {
-            writeAtomicText(mf, json.toString(2))
-        }
+        val metaPass = if (finalManifest.encrypted && passphrase.isNotBlank()) passphrase else ""
+        RevSealedMetadata.writeJsonAtomic(mf, json, metaPass)
+        runCatching { File(dir, "meta.rvb2").delete() }
+        runCatching { File(dir, "note.json").delete() }
 
         if (finalManifest.locked) {
             runCatching { File(dir, ".protectedBackup").writeText("locked\n") }
@@ -236,18 +230,28 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         val dir = File(ref)
         if (!dir.exists() || !dir.isDirectory) return@withContext null
         if (!includePending && isPendingBackupDir(dir)) return@withContext null
+        val scopeHint = dir.parentFile?.name.orEmpty()
+        val candidates = vault.resolveCandidatePasswords(scopeHint, passphrase)
         if (SbaLayoutManager.isSbaBackupDir(dir) && !SbaLayoutManager.isLegacyBackupDir(dir)) {
-            return@withContext runCatching {
-                SbaLayoutManager.toUnifiedManifest(SbaLayoutManager.readMetadata(dir), dir)
-            }.getOrNull()
+            val dec = SbaLayoutManager.readMetadataResultOrNull(dir, candidates)
+            if (dec != null) {
+                return@withContext SbaLayoutManager.toUnifiedManifest(
+                    metadata = dec.first,
+                    backupDir = dir,
+                    usedUserPassword = !dec.second.usedAppObfuscationKey
+                )
+            }
+            if (RevSealedMetadata.isEncryptedMetadataFile(File(dir, SbaLayoutManager.METADATA_FILE_NAME))) {
+                return@withContext UnifiedManifestCodec.lockedPlaceholder(dir, BackupKind.APP)
+            }
+            return@withContext null
         }
-        UnifiedManifestCodec.fromDirectory(dir, passphrase = passphrase)
+        UnifiedManifestCodec.fromDirectory(dir, passphrase = passphrase, candidatePassphrases = candidates)
     }
 
     suspend fun inspectAppBackupDetail(ref: String, passphrase: String = ""): BackupDetailInfo? =
         inspectBackup(ref, passphrase)?.let { mf ->
-            val unlocked = !mf.encrypted || passphrase.isNotBlank() || !File(ref, RevSealedMetadata.SEALED_META_FILE).exists()
-            mf.toBackupDetailInfo(unlocked = unlocked)
+            mf.toBackupDetailInfo(unlocked = mf.metadataUnlocked)
         }
 
     /**
@@ -354,8 +358,12 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         patchManifestField(dir) { put("locked", locked) }
         if (SbaLayoutManager.isSbaBackupDir(dir) && !SbaLayoutManager.isLegacyBackupDir(dir)) {
             runCatching {
-                val meta = SbaLayoutManager.readMetadata(dir)
-                SbaLayoutManager.writeMetadataAtomic(dir, meta.copy(isProtected = locked))
+                val candidates = vault.resolveCandidatePasswords(dir.parentFile?.name.orEmpty(), "")
+                val dec = SbaLayoutManager.readMetadataResultOrNull(dir, candidates)
+                if (dec != null) {
+                    val key = if (dec.second.usedAppObfuscationKey) "" else dec.second.matchedPassphrase
+                    SbaLayoutManager.writeMetadataAtomic(dir, dec.first.copy(isProtected = locked), passphrase = key)
+                }
             }
         }
         inspectBackupWithStoredKeys(dir)?.let { vault.indexRepository.upsertUnifiedBackup(it) }
@@ -374,47 +382,33 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         true
     }
 
-    suspend fun setNoteAndTags(ref: String, note: String, tags: List<String>): Boolean = withContext(Dispatchers.IO) {
+    suspend fun setNoteAndTags(
+        ref: String,
+        note: String,
+        tags: List<String>,
+        explicitPassphrase: String = ""
+    ): Boolean = withContext(Dispatchers.IO) {
         val dir = File(ref)
         if (!isValidBackupDir(dir)) return@withContext false
+        runCatching { File(dir, "note.json").delete() }
         val mfFile = File(dir, "manifest.json")
-        val rawJson = runCatching { if (mfFile.exists()) JSONObject(mfFile.readText()) else null }.getOrNull()
-        val isSealed = RevSealedMetadata.hasSealedMetadata(dir) || (rawJson?.optBoolean("metadata_sealed", false) == true)
-
-        if (isSealed && rawJson != null) {
-            val scopeHint = rawJson.optString("package", rawJson.optString("scope_id", dir.parentFile?.name.orEmpty()))
-            val candidates = vault.resolveCandidatePasswords(scopeHint, "")
-            val primary = candidates.firstOrNull().orEmpty()
-            val olds = candidates.drop(1)
-            val unsealed = RevPasswordKeyring.unsealManifestWithFallback(dir, rawJson, primary, olds, strict = false)
-            if (!unsealed.unsealed || unsealed.matchedPassphrase.isBlank()) {
-                return@withContext false
-            }
-            val updatedFull = unsealed.manifest.apply {
+        if (mfFile.isFile) {
+            val patched = patchManifestField(dir, explicitPassphrase) {
                 put("note", note)
                 put("tags", JSONArray(tags))
             }
-            val resealedPublic = RevSealedMetadata.sealManifest(dir, updatedFull, unsealed.matchedPassphrase)
-            writeAtomicText(mfFile, resealedPublic.toString(2))
-            runCatching { File(dir, "note.json").delete() }
+            if (!patched) return@withContext false
+        } else if (SbaLayoutManager.isSbaBackupDir(dir)) {
+            val candidates = vault.resolveCandidatePasswords(dir.parentFile?.name.orEmpty(), explicitPassphrase)
+            val dec = SbaLayoutManager.readMetadataResultOrNull(dir, candidates) ?: return@withContext false
+            val key = if (dec.second.usedAppObfuscationKey) "" else dec.second.matchedPassphrase
+            SbaLayoutManager.writeMetadataAtomic(dir, dec.first.copy(note = note), passphrase = key)
         } else {
-            val sidecar = JSONObject().apply {
-                put("note", note)
-                put("tags", JSONArray(tags))
-            }
-            writeAtomicText(File(dir, "note.json"), sidecar.toString(2))
-            patchManifestField(dir) {
-                put("note", note)
-                put("tags", JSONArray(tags))
-            }
-            if (SbaLayoutManager.isSbaBackupDir(dir) && !SbaLayoutManager.isLegacyBackupDir(dir)) {
-                runCatching {
-                    val meta = SbaLayoutManager.readMetadata(dir)
-                    SbaLayoutManager.writeMetadataAtomic(dir, meta.copy(note = note))
-                }
-            }
+            return@withContext false
         }
-        inspectBackupWithStoredKeys(dir)?.let { vault.indexRepository.upsertUnifiedBackup(it) }
+        inspectBackupWithStoredKeys(dir, explicitPassphrase = explicitPassphrase)?.let {
+            vault.indexRepository.upsertUnifiedBackup(it)
+        }
         vault.appendAudit("note-set", dir.parentFile?.name ?: dir.name, "ok", "Updated note/tags", "ERR_NONE")
         true
     }
@@ -505,8 +499,8 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         strategy: BackupRetentionStrategy,
         nowMs: Long
     ): Int {
-        val protectedByFlag = all.filter { it.locked || it.pinned }
-        val candidates = all.filter { !it.locked && !it.pinned }
+        val protectedByFlag = all.filter { it.locked || it.pinned || !it.metadataUnlocked }
+        val candidates = all.filter { !it.locked && !it.pinned && it.metadataUnlocked }
 
         // Group backups into retention units so incremental BASE + dependent deltas act as one unit
         val unitKeyFor: (UnifiedManifest) -> String = { mf ->
@@ -654,8 +648,9 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
             if (!dir.isDirectory) return
             if (isPendingBackupDir(dir)) return
             val mfFile = File(dir, "manifest.json")
-            val isSba = !mfFile.exists() && SbaLayoutManager.isSbaBackupDir(dir)
-            if (!mfFile.exists() && !isSba) return
+            val hasManifest = mfFile.isFile && RevSealedMetadata.isEncryptedMetadataFile(mfFile)
+            val isSba = !hasManifest && SbaLayoutManager.isSbaBackupDir(dir)
+            if (!hasManifest && !isSba) return
             val canon = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
             if (!seenCanonical.add(canon)) return
             val parsed = inspectBackupWithStoredKeys(dir, hintedKind) ?: return
@@ -688,7 +683,7 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
             // 3. Canonical folders/<folderId>/<backupId>
             if (kind == null || kind == BackupKind.FOLDER) {
                 File(root, BackupKind.FOLDER.rootSubdir).listFiles()?.filter { it.isDirectory }?.forEach { folderDir ->
-                    if (File(folderDir, "manifest.json").exists()) {
+                    if (RevSealedMetadata.isEncryptedMetadataFile(File(folderDir, "manifest.json"))) {
                         tryAdd(folderDir, BackupKind.FOLDER)
                     } else {
                         folderDir.listFiles()?.forEach { snapDir -> tryAdd(snapDir, BackupKind.FOLDER) }
@@ -711,25 +706,35 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         explicitPassphrase: String = ""
     ): UnifiedManifest? {
         if (!dir.isDirectory || isPendingBackupDir(dir)) return null
+        val scopeHint = dir.parentFile?.name.orEmpty()
+        val candidates = vault.resolveCandidatePasswords(scopeHint, explicitPassphrase)
         val mf = File(dir, "manifest.json")
         if (!mf.exists()) {
             if (SbaLayoutManager.isSbaBackupDir(dir)) {
-                return runCatching {
-                    SbaLayoutManager.toUnifiedManifest(SbaLayoutManager.readMetadata(dir), dir)
-                }.getOrNull()
+                val dec = SbaLayoutManager.readMetadataResultOrNull(dir, candidates)
+                if (dec != null) {
+                    return SbaLayoutManager.toUnifiedManifest(
+                        metadata = dec.first,
+                        backupDir = dir,
+                        usedUserPassword = !dec.second.usedAppObfuscationKey
+                    )
+                }
+                if (RevSealedMetadata.isEncryptedMetadataFile(File(dir, SbaLayoutManager.METADATA_FILE_NAME))) {
+                    return UnifiedManifestCodec.lockedPlaceholder(dir, hintedKind ?: BackupKind.APP)
+                }
             }
             return null
         }
-        if (!RevSealedMetadata.hasSealedMetadata(dir)) {
-            return UnifiedManifestCodec.fromDirectory(dir, inferredKind = hintedKind)
-        }
-        val rawJson = runCatching { JSONObject(mf.readText()) }.getOrNull() ?: return null
-        val scopeHint = rawJson.optString("package", rawJson.optString("scope_id", dir.parentFile?.name.orEmpty()))
-        val candidates = vault.resolveCandidatePasswords(scopeHint, explicitPassphrase)
-        val primary = candidates.firstOrNull().orEmpty()
-        val olds = candidates.drop(1)
-        val unsealed = RevPasswordKeyring.unsealManifestWithFallback(dir, rawJson, primary, olds, strict = false)
-        return UnifiedManifestCodec.fromJson(unsealed.manifest, dir, hintedKind)
+        if (!RevSealedMetadata.isEncryptedMetadataFile(mf)) return null
+        val dec = RevSealedMetadata.readJsonFileOrNull(mf, candidates)
+            ?: return UnifiedManifestCodec.lockedPlaceholder(dir, hintedKind)
+        return UnifiedManifestCodec.fromJson(
+            json = dec.json,
+            dir = dir,
+            inferredKind = hintedKind,
+            metadataUnlocked = true,
+            usedUserPassword = !dec.usedAppObfuscationKey
+        )
     }
 
     private fun isValidBackupDir(dir: File): Boolean {
@@ -741,31 +746,22 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         }
     }
 
-    private fun patchManifestField(dir: File, patch: JSONObject.() -> Unit) {
+    private fun patchManifestField(
+        dir: File,
+        explicitPassphrase: String = "",
+        patch: JSONObject.() -> Unit
+    ): Boolean {
         val mf = File(dir, "manifest.json")
-        if (!mf.exists()) return
-        runCatching {
-            val obj = JSONObject(mf.readText())
+        if (!mf.isFile || !RevSealedMetadata.isEncryptedMetadataFile(mf)) return false
+        val candidates = vault.resolveCandidatePasswords(dir.parentFile?.name.orEmpty(), explicitPassphrase)
+        val dec = RevSealedMetadata.readJsonFileOrNull(mf, candidates) ?: return false
+        return runCatching {
+            val obj = dec.json
             obj.patch()
-            writeAtomicText(mf, obj.toString(2))
-        }
-    }
-
-    private fun writeAtomicText(target: File, text: String) {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, ".${target.name}.${UUID.randomUUID().toString().take(8)}.tmp")
-        var ok = false
-        try {
-            FileOutputStream(tmp).use { fos ->
-                fos.write(text.toByteArray(Charsets.UTF_8))
-                fos.flush()
-                runCatching { fos.fd.sync() }
-            }
-            RevPosixFs.atomicReplaceFile(tmp, target, fsyncFile = false)
-            ok = true
-        } finally {
-            if (!ok && tmp.exists()) runCatching { tmp.delete() }
-        }
+            val key = if (dec.usedAppObfuscationKey) "" else dec.matchedPassphrase
+            RevSealedMetadata.writeJsonAtomic(mf, obj, key)
+            true
+        }.getOrDefault(false)
     }
 
     private fun sanitizeScopeSegment(scopeId: String): String =

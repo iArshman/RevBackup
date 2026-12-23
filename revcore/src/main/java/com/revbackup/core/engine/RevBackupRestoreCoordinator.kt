@@ -846,15 +846,13 @@ internal class RevBackupRestoreCoordinator(
                                     val livePct = ((doneNow * 100) / backups.size.coerceAtLeast(1)).coerceIn(3, 96)
                                     tracker.upsertOp(OperationProgress(opid = opid, title = title, type = "restore-batch", percent = livePct, n = doneNow, of = backups.size, item = appLabel, phase = phase))
                                 }
-                                // Lightweight non-KDF check when backend != null && !isRooted && !needsPrivilegedRestore
+                                // Lightweight check when backend != null && !isRooted && !needsPrivilegedRestore
                                 val isRevCoreMf = if (backend != null && !isRooted && !needsPrivilegedRestore) {
                                     runCatching {
                                         val dir = File(rec.ref)
-                                        val mfFile = File(dir, "manifest.json")
-                                        val rawTxt = if (mfFile.exists()) mfFile.readText() else ""
-                                        rawTxt.contains("\"revcore") ||
-                                            rawTxt.contains("snapshot_id") ||
-                                            rawTxt.contains("mirror_dir") ||
+                                        val inspected = store.unifiedStore.inspectBackupWithStoredKeys(dir, BackupKind.APP, password)
+                                        (inspected?.mode?.contains("revcore", ignoreCase = true) == true) ||
+                                            (inspected?.parts?.any { it.snapshotId.isNotBlank() || it.mirrorDir.isNotBlank() } == true) ||
                                             dir.list()?.any { it.contains(".tar") } == true
                                     }.getOrDefault(false)
                                 } else {

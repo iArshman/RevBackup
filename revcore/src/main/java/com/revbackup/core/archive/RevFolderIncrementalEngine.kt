@@ -15,13 +15,11 @@ import com.revbackup.core.store.UnifiedManifest
 import com.revbackup.core.store.UnifiedManifestCodec
 import kotlinx.coroutines.CancellationException
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.UUID
 
 /**
  * Incremental Base + Delta chain engine for local folders.
@@ -247,8 +245,13 @@ object RevFolderIncrementalEngine {
         } else {
             latestOverride ?: findLatestForSource(searchRoot, sourceDir.absolutePath, candidatePassphrases)
         }
-        val hasPrevIndexFile = latest != null && File(latest, INDEX_FILE).exists()
-        val prevIndex = if (hasPrevIndexFile) readIndex(File(latest!!, INDEX_FILE)) else emptyMap()
+        val prevIndexLoaded = if (latest != null && File(latest, INDEX_FILE).exists()) {
+            readIndex(File(latest, INDEX_FILE), passphrase, candidatePassphrases)
+        } else {
+            null
+        }
+        val hasPrevIndexFile = prevIndexLoaded != null
+        val prevIndex = prevIndexLoaded ?: emptyMap()
         val prevManifest = latest?.let { readManifest(File(it, MANIFEST_FILE), passphrase, candidatePassphrases) }
         val prevBaseId = prevManifest?.baseBackupId?.takeIf { it.isNotBlank() }
             ?: prevManifest?.baseRef?.takeIf { it.isNotBlank() }?.let { File(it).name }
@@ -405,7 +408,7 @@ object RevFolderIncrementalEngine {
             archiveFile = targetArc
         }
 
-        writeIndex(File(outDir, INDEX_FILE), currentFiles.values.sortedBy { it.relPath })
+        writeIndex(File(outDir, INDEX_FILE), currentFiles.values.sortedBy { it.relPath }, passphrase)
         val createdAtIso = UnifiedManifestCodec.formatMsToIso(nowMs)
         val arcSha = archiveFile?.let { RevSecurityGuards.computeSha256(it) }.orEmpty()
         val sortedAdded = filesAdded.sorted()
@@ -514,7 +517,11 @@ object RevFolderIncrementalEngine {
             append("  \"items_meta\": [").append(partJson).append("]\n")
             append("}\n")
         }
-        writeAtomicText(File(outDir, MANIFEST_FILE), manifestJsonText)
+        RevSealedMetadata.writeEncryptedAtomic(
+            target = File(outDir, MANIFEST_FILE),
+            plaintext = manifestJsonText.toByteArray(Charsets.UTF_8),
+            passphrase = passphrase
+        )
 
         onProgress(100, outDir.name)
         return IncrementalCreateResult(
@@ -773,8 +780,11 @@ object RevFolderIncrementalEngine {
         if (cleanSyncMode && targetDir.exists()) {
             val leafIndexFile = File(leafDir, INDEX_FILE)
             if (leafIndexFile.exists()) {
-                val expectedSet = buildExpectedTreePaths(readIndex(leafIndexFile).keys)
-                pruneExtraneousPaths(targetDir, "", expectedSet)
+                val leafIndex = readIndex(leafIndexFile, passphrase, allCandidates)
+                if (leafIndex != null) {
+                    val expectedSet = buildExpectedTreePaths(leafIndex.keys)
+                    pruneExtraneousPaths(targetDir, "", expectedSet)
+                }
             }
         }
 
@@ -890,76 +900,55 @@ object RevFolderIncrementalEngine {
         passphrase: String = "",
         candidatePassphrases: List<String> = emptyList()
     ): IncManifest? {
-        if (!file.exists()) return null
-        val publicText = runCatching { file.readText() }.getOrNull() ?: return null
-        val publicObj = runCatching { parseJsonObject(publicText) }.getOrNull() ?: return null
-        val dir = file.parentFile
+        if (!file.isFile) return null
         val allCandidates = buildCandidateList(passphrase, candidatePassphrases)
-        val sealedFile = if (dir != null) File(dir, RevSealedMetadata.SEALED_META_FILE) else null
-        val sealedObj = if (sealedFile != null && sealedFile.exists() && allCandidates.isNotEmpty()) {
-            var decoded: Map<String, Any?>? = null
-            val sealedBytes = runCatching { sealedFile.readBytes() }.getOrNull()
-            if (sealedBytes != null) {
-                for (cand in allCandidates) {
-                    val attempt = runCatching {
-                        val raw = String(RevVaultCrypto.decryptBytes(sealedBytes, cand), Charsets.UTF_8)
-                        parseJsonObject(raw)
-                    }.getOrNull()
-                    if (attempt != null) {
-                        decoded = attempt
-                        break
-                    }
-                }
-            }
-            decoded
-        } else null
+        val dec = RevSealedMetadata.readEncryptedBytesOrNull(file, allCandidates) ?: return null
+        val obj = runCatching { parseJsonObject(String(dec.plaintext, Charsets.UTF_8)) }.getOrNull() ?: return null
+        val dir = file.parentFile
 
-        fun pickString(key: String): String =
-            sealedObj?.jsonString(key)?.takeIf { it.isNotBlank() }
-                ?: publicObj.jsonString(key)
-
-        fun pickArray(key: String): List<String> =
-            sealedObj?.jsonStringList(key)?.takeIf { it.isNotEmpty() }
-                ?: publicObj.jsonStringList(key)
-
-        val inferredArchive = pickString("archive_file").ifBlank {
+        val inferredArchive = obj.jsonString("archive_file").ifBlank {
             if (dir != null) {
                 RevArchiveEngine.findArchiveFile(dir, "path")?.name.orEmpty()
             } else {
                 ""
             }
         }
-        val shaFromRoot = pickString("sha256")
-        val shaFromParts = (sealedObj?.get("parts") as? List<*> ?: publicObj["parts"] as? List<*>)
+        val shaFromRoot = obj.jsonString("sha256")
+        val shaFromParts = (obj["parts"] as? List<*>)
             ?.firstOrNull()
             ?.let { (it as? Map<*, *>)?.get("sha256") as? String }
             .orEmpty()
 
         return IncManifest(
-            sourcePath = pickString("source_path"),
-            createdAt = pickString("created_at"),
-            createdAtMs = publicObj.jsonLong("created_at_ms"),
-            engine = pickString("engine"),
-            kind = pickString("kind"),
-            backupType = pickString("backup_type"),
-            backupId = pickString("backup_id"),
-            baseBackupId = pickString("base_backup_id"),
-            parentBackupId = pickString("parent_backup_id"),
-            baseRef = pickString("base_ref"),
-            parentRef = pickString("parent_ref"),
+            sourcePath = obj.jsonString("source_path"),
+            createdAt = obj.jsonString("created_at"),
+            createdAtMs = obj.jsonLong("created_at_ms"),
+            engine = obj.jsonString("engine"),
+            kind = obj.jsonString("kind"),
+            backupType = obj.jsonString("backup_type"),
+            backupId = obj.jsonString("backup_id"),
+            baseBackupId = obj.jsonString("base_backup_id"),
+            parentBackupId = obj.jsonString("parent_backup_id"),
+            baseRef = obj.jsonString("base_ref"),
+            parentRef = obj.jsonString("parent_ref"),
             archiveFile = inferredArchive,
             archiveSha256 = shaFromRoot.ifBlank { shaFromParts },
-            deletedPaths = pickArray("deleted_paths"),
-            filesAdded = pickArray("files_added"),
-            filesModified = pickArray("files_modified"),
-            directoriesDeleted = pickArray("directories_deleted")
+            deletedPaths = obj.jsonStringList("deleted_paths"),
+            filesAdded = obj.jsonStringList("files_added"),
+            filesModified = obj.jsonStringList("files_modified"),
+            directoriesDeleted = obj.jsonStringList("directories_deleted")
         )
     }
 
-    private fun readIndex(file: File): Map<String, TrackedFile> {
-        if (!file.exists()) return emptyMap()
-        val text = runCatching { file.readText() }.getOrNull() ?: return emptyMap()
-        val arr = runCatching { parseJsonArray(text) }.getOrNull() ?: return emptyMap()
+    private fun readIndex(
+        file: File,
+        passphrase: String = "",
+        candidatePassphrases: List<String> = emptyList()
+    ): Map<String, TrackedFile>? {
+        if (!file.isFile) return null
+        val allCandidates = buildCandidateList(passphrase, candidatePassphrases)
+        val dec = RevSealedMetadata.readEncryptedBytesOrNull(file, allCandidates) ?: return null
+        val arr = runCatching { parseJsonArray(String(dec.plaintext, Charsets.UTF_8)) }.getOrNull() ?: return null
         val out = LinkedHashMap<String, TrackedFile>(arr.size)
         for (item in arr) {
             val obj = item as? Map<*, *> ?: continue
@@ -980,28 +969,15 @@ object RevFolderIncrementalEngine {
         return out
     }
 
-    private fun writeIndex(file: File, items: List<TrackedFile>) {
+    private fun writeIndex(file: File, items: List<TrackedFile>, passphrase: String = "") {
         val body = items.joinToString(",\n") { t ->
             """  {"path":${jsonStr(t.relPath)},"size":${t.size},"mtime":${t.mtimeSec},"mtime_ms":${t.mtimeMs},"sha256":${jsonStr(t.sha256)}}"""
         }
-        writeAtomicText(file, "[\n$body\n]\n")
-    }
-
-    private fun writeAtomicText(target: File, text: String) {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, ".${target.name}.${UUID.randomUUID().toString().take(8)}.tmp")
-        var ok = false
-        try {
-            FileOutputStream(tmp).use { fos ->
-                fos.write(text.toByteArray(Charsets.UTF_8))
-                fos.flush()
-                runCatching { fos.fd.sync() }
-            }
-            RevPosixFs.atomicReplaceFile(tmp, target, fsyncFile = false)
-            ok = true
-        } finally {
-            if (!ok && tmp.exists()) runCatching { tmp.delete() }
-        }
+        RevSealedMetadata.writeEncryptedAtomic(
+            target = file,
+            plaintext = "[\n$body\n]\n".toByteArray(Charsets.UTF_8),
+            passphrase = passphrase
+        )
     }
 
     private fun jsonStr(s: String): String = buildString(s.length + 2) {

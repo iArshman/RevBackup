@@ -20,6 +20,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -119,56 +120,57 @@ class Audit32FullRemediationTest {
             put("ssaid", "deadbeefcafebabe")
         }
 
-        val publicManifest = RevSealedMetadata.sealManifest(backupDir, manifest, "vault-pass-A2")
-        assertTrue(publicManifest.optBoolean("metadata_sealed"))
+        val mfFile = File(backupDir, "manifest.json")
+        RevSealedMetadata.writeJsonAtomic(mfFile, manifest, "vault-pass-A2")
+        assertTrue(RevSealedMetadata.isEncryptedMetadataFile(mfFile))
+        val rawOnDisk = String(mfFile.readBytes(), Charsets.ISO_8859_1)
         for (sensitive in listOf(
-            "label", "uid_netpolicy_mask", "app_enabled_state", "keystore_backend",
-            "appops_uid", "battery_whitelist", "magisk_denylist", "items", "ssaid"
+            "Signal", "org.thoughtcrime.securesms", "hardware_keymint",
+            "COARSE_LOCATION", "deadbeefcafebabe"
         )) {
-            assertFalse("Sensitive key '$sensitive' must be stripped from public manifest.json", publicManifest.has(sensitive))
+            assertFalse("Sensitive value '$sensitive' must never appear in plaintext on disk", rawOnDisk.contains(sensitive))
         }
 
-        val (unsealed, unlocked) = RevSealedMetadata.unsealManifest(backupDir, publicManifest, "vault-pass-A2", strict = true)
-        assertTrue(unlocked)
-        assertEquals("Signal", unsealed.optString("label"))
-        assertEquals(4, unsealed.optInt("uid_netpolicy_mask"))
-        assertEquals(1, unsealed.optInt("app_enabled_state"))
-        assertEquals("hardware_keymint", unsealed.optString("keystore_backend"))
-        assertEquals("deadbeefcafebabe", unsealed.optString("ssaid"))
+        val unsealed = RevSealedMetadata.readJsonFileStrict(mfFile, listOf("vault-pass-A2"))
+        assertFalse(unsealed.usedAppObfuscationKey)
+        assertEquals("Signal", unsealed.json.optString("label"))
+        assertEquals(4, unsealed.json.optInt("uid_netpolicy_mask"))
+        assertEquals(1, unsealed.json.optInt("app_enabled_state"))
+        assertEquals("hardware_keymint", unsealed.json.optString("keystore_backend"))
+        assertEquals("deadbeefcafebabe", unsealed.json.optString("ssaid"))
 
-        // Traversal in sealed_meta_file must be rejected
-        val traversalManifest = JSONObject(publicManifest.toString()).apply {
-            put("sealed_meta_file", "../outside.rvb2")
-        }
-        var traversalRejected = false
+        // Plain-text JSON manifest must be strictly rejected (no plain-text fallback)
+        val plainDir = tempFolder.newFolder("plain_meta_dir")
+        val plainFile = File(plainDir, "manifest.json").apply { writeText(manifest.toString()) }
+        assertNull("Plain-text manifest must be rejected by readJsonFileOrNull", RevSealedMetadata.readJsonFileOrNull(plainFile, listOf("vault-pass-A2")))
+        var plainRejected = false
         try {
-            RevSealedMetadata.unsealManifest(backupDir, traversalManifest, "vault-pass-A2", strict = true)
-        } catch (_: SecurityException) {
-            traversalRejected = true
+            RevSealedMetadata.readJsonFileStrict(plainFile, listOf("vault-pass-A2"))
+        } catch (_: IllegalArgumentException) {
+            plainRejected = true
         }
-        assertTrue("Path traversal in sealed_meta_file must be rejected", traversalRejected)
+        assertTrue("Plain-text manifest must be rejected by readJsonFileStrict", plainRejected)
 
-        // Role confusion: encrypting sidecar with ROLE_APP_ARCHIVE instead of ROLE_METADATA must fail
+        // Role confusion: encrypting metadata with ROLE_APP_ARCHIVE instead of ROLE_METADATA must fail
         val wrongRoleDir = tempFolder.newFolder("wrong_role_meta")
-        val forgedSidecar = RevVaultCrypto.encryptBytes(
+        val forgedMeta = RevVaultCrypto.encryptBytes(
             plaintext = """{"label":"Forged"}""".toByteArray(Charsets.UTF_8),
             passphrase = "vault-pass-A2",
             role = RevVaultCrypto.ROLE_APP_ARCHIVE
         )
-        File(wrongRoleDir, RevSealedMetadata.SEALED_META_FILE).writeBytes(forgedSidecar)
+        val wrongRoleFile = File(wrongRoleDir, "manifest.json").apply { writeBytes(forgedMeta) }
         var roleRejected = false
         try {
-            RevSealedMetadata.unsealManifest(wrongRoleDir, publicManifest, "vault-pass-A2", strict = true)
+            RevSealedMetadata.readJsonFileStrict(wrongRoleFile, listOf("vault-pass-A2"))
         } catch (e: RuntimeException) {
             roleRejected = e is SecurityException ||
                 (e is IllegalArgumentException && e.message.orEmpty().contains("role mismatch", ignoreCase = true))
         }
-        assertTrue("Sidecar encrypted with non-metadata role must be rejected", roleRejected)
+        assertTrue("Metadata encrypted with non-metadata role must be rejected", roleRejected)
 
-        // Missing sidecar when metadata_sealed == true must fail
-        val missingDir = tempFolder.newFolder("missing_sidecar_dir")
-        val (_, missingUnlocked) = RevSealedMetadata.unsealManifest(missingDir, publicManifest, "vault-pass-A2", strict = false)
-        assertFalse("Missing meta.rvb2 when metadata_sealed=true must report unlocked=false", missingUnlocked)
+        // Missing manifest.json must report unlocked=false
+        val missingDir = tempFolder.newFolder("missing_manifest_dir")
+        assertNull(RevSealedMetadata.readJsonFileOrNull(File(missingDir, "manifest.json"), listOf("vault-pass-A2")))
     }
 
     @Test

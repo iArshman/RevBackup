@@ -448,7 +448,8 @@ class RevV26ParityEnginesTest {
         )
         File(backupDir, "apk.zip").writeText("not-even-extracted-when-skipped")
         val mediaTargetDir = tempFolder.newFolder("media_restored_target")
-        File(backupDir, "manifest.json").writeText(
+        com.revbackup.core.crypto.RevSealedMetadata.writeJsonAtomic(
+            File(backupDir, "manifest.json"),
             org.json.JSONObject().apply {
                 put("schema_version", 2)
                 put("kind", "app")
@@ -479,7 +480,8 @@ class RevV26ParityEnginesTest {
                                 .put("size_bytes", mediaArc.length())
                         )
                 )
-            }.toString(2)
+            },
+            ""
         )
 
         val apkOnlyOutcome = appEngine.restoreAppLocalWithOutcomes(
@@ -524,7 +526,8 @@ class RevV26ParityEnginesTest {
         )
         val sysBackupDir = tempFolder.newFolder("backup_sysapp_100").apply {
             File(this, "apk.zip").writeText("unused")
-            File(this, "manifest.json").writeText(
+            com.revbackup.core.crypto.RevSealedMetadata.writeJsonAtomic(
+                File(this, "manifest.json"),
                 org.json.JSONObject()
                     .put("schema_version", 2)
                     .put("kind", "app")
@@ -540,8 +543,8 @@ class RevV26ParityEnginesTest {
                                 .put("archive_file", "apk.zip")
                                 .put("status", "SUCCESS")
                         )
-                    )
-                    .toString()
+                    ),
+                ""
             )
         }
         val sysOutcome = appEngine.restoreAppLocalWithOutcomes(

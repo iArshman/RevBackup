@@ -341,7 +341,9 @@ class RevPrivilegedAppEngine(
                 val backupDir = File(baseRecord.ref)
                 val existingUnified = unified.inspectBackup(baseRecord.ref, effectivePass, includePending = true)
                 val manifestFile = File(backupDir, "manifest.json")
-                val rawManifest = runCatching { JSONObject(manifestFile.readText()) }.getOrDefault(JSONObject())
+                val candidatePasses = store.resolveCandidatePasswords(app.packageName, effectivePass)
+                val rawManifest = com.revbackup.core.crypto.RevSealedMetadata
+                    .readJsonFileOrNull(manifestFile, candidatePasses)?.json ?: JSONObject()
                 val partsList = (existingUnified?.parts ?: emptyList()).toMutableList()
                 val itemsMeta = rawManifest.optJSONArray("items_meta") ?: JSONArray()
                 val existingTypes = partsList.filter { it.status == PartStatus.SUCCESS }.map { it.partId }.toMutableSet()
@@ -1365,15 +1367,16 @@ class RevPrivilegedAppEngine(
         }
         val mf = File(dir, "manifest.json")
         if (!mf.exists()) return@withContext Result.failure(IllegalStateException("ERR_BAD_REF: Missing manifest.json"))
-        val rawManifest = JSONObject(mf.readText())
-        val pkg = rawManifest.optString("package", rawManifest.optString("scope_id", dir.parentFile?.name.orEmpty()))
-        val candidatePasswords = store.resolveCandidatePasswords(pkg, passphrase)
+        val pkgHint = dir.parentFile?.name.orEmpty()
+        val candidatePasswords = store.resolveCandidatePasswords(pkgHint, passphrase)
         val primaryPass = candidatePasswords.firstOrNull().orEmpty()
         val oldPasses = candidatePasswords.drop(1)
         val unsealRes = runCatching {
-            RevPasswordKeyring.unsealManifestWithFallback(dir, rawManifest, primaryPass, oldPasses, strict = true)
+            RevPasswordKeyring.readEncryptedManifestWithFallback(dir, primaryPass, oldPasses, strict = true)
+                ?: error("ERR_PASSPHRASE_REQUIRED: Failed to decrypt backup metadata")
         }.getOrElse { return@withContext Result.failure(it) }
         val manifest = unsealRes.manifest
+        val pkg = manifest.optString("package", manifest.optString("scope_id", pkgHint))
         val resolvedPassphrase = unsealRes.matchedPassphrase.ifBlank { primaryPass }
         timer.record("unseal", (System.nanoTime() - unsealStartNs) / 1_000_000L)
 

@@ -180,6 +180,7 @@ data class UnifiedManifest(
     val mode: String = "full",
     val compression: String = "zstd",
     val encrypted: Boolean = false,
+    val metadataUnlocked: Boolean = true,
     val locked: Boolean = false,
     val pinned: Boolean = false,
     val verified: Boolean = true,
@@ -249,6 +250,7 @@ data class UnifiedManifest(
             note = note,
             tags = tags,
             encrypted = encrypted,
+            metadataUnlocked = metadataUnlocked,
             locked = locked,
             verified = verified,
             items = itemNames,
@@ -267,6 +269,7 @@ data class UnifiedManifest(
         categories = phoneDataMeta?.categories
             ?: parts.filter { it.status == PartStatus.SUCCESS }.map { it.partId },
         encrypted = encrypted,
+        metadataUnlocked = metadataUnlocked,
         portableJson = phoneDataMeta?.portableJson ?: true,
         sizeBytes = sizeBytes,
         runStatus = toOperationRunStatus(),
@@ -281,6 +284,7 @@ data class UnifiedManifest(
         createdAt = createdAt,
         sizeBytes = sizeBytes,
         encrypted = encrypted,
+        metadataUnlocked = metadataUnlocked,
         compression = compression,
         runStatus = toOperationRunStatus(),
         partResults = toPartOutcomes(),
@@ -299,10 +303,11 @@ data class UnifiedManifest(
         mode = mode,
         paths = adbPaths,
         encrypted = encrypted,
+        metadataUnlocked = metadataUnlocked,
         sizeBytes = sizeBytes
     )
 
-    fun toBackupDetailInfo(unlocked: Boolean = true): BackupDetailInfo {
+    fun toBackupDetailInfo(unlocked: Boolean = metadataUnlocked): BackupDetailInfo {
         val items = parts.map { p ->
             BackupDetailItemInfo(
                 type = p.partId,
@@ -477,33 +482,148 @@ object UnifiedManifestCodec {
         }
     }
 
-    fun fromDirectory(dir: File, inferredKind: BackupKind? = null, passphrase: String = ""): UnifiedManifest? {
-        if (!dir.exists() || !dir.isDirectory) return null
-        val mf = File(dir, "manifest.json")
-        if (!mf.exists()) return null
+    private val sbaFolderStampRegex = Regex("""^(\d{8}-\d{6})-[A-Z]{2}$""")
+    private val unifiedFolderStampRegex = Regex("""^(\d{8}_\d{6})(?:_.*)?$""")
+    private val userDirRegex = Regex("""^user_(\d+)$""")
 
-        val rawJson = runCatching { JSONObject(mf.readText()) }.getOrNull() ?: return null
-        val (json, unsealedOk) = if (rawJson.optBoolean("metadata_sealed", false) || RevSealedMetadata.hasSealedMetadata(dir)) {
-            RevSealedMetadata.unsealManifest(dir, rawJson, passphrase, strict = false)
-        } else {
-            rawJson to true
+    fun parseFolderTimestampMs(name: String): Long? {
+        sbaFolderStampRegex.matchEntire(name)?.groupValues?.get(1)?.let { stamp ->
+            return runCatching {
+                SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(stamp)?.time
+            }.getOrNull()
         }
-        return fromJson(json, dir, inferredKind)
+        unifiedFolderStampRegex.matchEntire(name)?.groupValues?.get(1)?.let { stamp ->
+            return runCatching {
+                SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(stamp)?.time
+            }.getOrNull()
+        }
+        return null
     }
 
-    fun fromJson(json: JSONObject, dir: File = File(json.optString("ref", ".").ifBlank { "." }), inferredKind: BackupKind? = null): UnifiedManifest {
+    fun inferUserIdFromPath(dir: File): Int {
+        var cur: File? = dir.parentFile
+        repeat(4) {
+            if (cur == null) return 0
+            val m = userDirRegex.matchEntire(cur!!.name)
+            if (m != null) return m.groupValues[1].toIntOrNull() ?: 0
+            cur = cur!!.parentFile
+        }
+        return 0
+    }
+
+    /**
+     * Builds a locked placeholder manifest when a valid RVB2-encrypted `metadata.json` or
+     * `manifest.json` exists on disk but cannot be decrypted with available keys.
+     * Never hides or deletes the backup; derives only folder-level identity (package/category name
+     * and timestamp) so the UI can display it as a locked entry and ask for the password.
+     */
+    fun lockedPlaceholder(
+        dir: File,
+        hintedKind: BackupKind? = null,
+        inferredUserId: Int = -1
+    ): UnifiedManifest {
+        val parentName = dir.parentFile?.name.orEmpty()
+        val grandParentName = dir.parentFile?.parentFile?.name.orEmpty()
+        val kind = hintedKind ?: when {
+            grandParentName == BackupKind.APP.rootSubdir || File(dir, "metadata.json").isFile -> BackupKind.APP
+            grandParentName == BackupKind.FOLDER.rootSubdir || parentName == BackupKind.FOLDER.rootSubdir -> BackupKind.FOLDER
+            parentName == BackupKind.ADB.rootSubdir -> BackupKind.ADB
+            else -> BackupKind.PHONE_DATA
+        }
+        val userId = if (inferredUserId >= 0) inferredUserId else inferUserIdFromPath(dir)
+        val scopeId = when (kind) {
+            BackupKind.ADB -> "adb"
+            else -> parentName.ifBlank { dir.name }
+        }
+        val createdAtMs = parseFolderTimestampMs(dir.name)
+            ?: dir.lastModified().takeIf { it > 0L }
+            ?: System.currentTimeMillis()
+        val createdAt = formatMsToIso(createdAtMs)
+        val sizeBytes = runCatching {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+        val mode = if (File(dir, "metadata.json").isFile) "sba2" else "full"
+        val locked = File(dir, ".protectedBackup").exists()
+        val pinned = File(dir, ".pinned").exists()
+        val title = scopeId.ifBlank { dir.name }
+
+        return UnifiedManifest(
+            schemaVersion = UnifiedManifest.SCHEMA_VERSION,
+            backupId = dir.name,
+            ref = dir.absolutePath,
+            kind = kind,
+            scopeId = scopeId,
+            title = title,
+            createdAt = createdAt,
+            createdAtMs = createdAtMs,
+            mode = mode,
+            compression = "zstd",
+            encrypted = true,
+            metadataUnlocked = false,
+            locked = locked,
+            pinned = pinned,
+            verified = false,
+            sizeBytes = sizeBytes,
+            dest = "local",
+            userId = userId,
+            runStatus = RunStatus.SUCCESS,
+            parts = emptyList(),
+            appMeta = if (kind == BackupKind.APP) UnifiedAppMeta(packageName = scopeId) else null,
+            phoneDataMeta = if (kind == BackupKind.PHONE_DATA) {
+                UnifiedPhoneDataMeta(categories = listOfNotNull(scopeId.takeIf { it.isNotBlank() }))
+            } else {
+                null
+            },
+            folderMeta = if (kind == BackupKind.FOLDER) {
+                UnifiedFolderMeta(folderId = scopeId, displayName = title, sourcePath = scopeId)
+            } else {
+                null
+            }
+        )
+    }
+
+    fun fromDirectory(
+        dir: File,
+        inferredKind: BackupKind? = null,
+        passphrase: String = "",
+        candidatePassphrases: List<String> = emptyList()
+    ): UnifiedManifest? {
+        if (!dir.exists() || !dir.isDirectory) return null
+        val mf = File(dir, "manifest.json")
+        if (!mf.isFile || !RevSealedMetadata.isEncryptedMetadataFile(mf)) return null
+
+        val allCandidates = buildList {
+            if (passphrase.isNotBlank()) add(passphrase)
+            addAll(candidatePassphrases)
+        }.distinct()
+        val dec = RevSealedMetadata.readJsonFileOrNull(mf, allCandidates)
+            ?: return lockedPlaceholder(dir, inferredKind)
+        return fromJson(
+            json = dec.json,
+            dir = dir,
+            inferredKind = inferredKind,
+            metadataUnlocked = true,
+            usedUserPassword = !dec.usedAppObfuscationKey
+        )
+    }
+
+    fun fromJson(
+        json: JSONObject,
+        dir: File = File(json.optString("ref", ".").ifBlank { "." }),
+        inferredKind: BackupKind? = null,
+        metadataUnlocked: Boolean = true,
+        usedUserPassword: Boolean = false
+    ): UnifiedManifest {
         val kind = BackupKind.fromWire(json.optString("kind"))
             ?: inferLegacyKind(dir, json, inferredKind)
 
-        val sidecarNote = runCatching {
-            val nf = File(dir, "note.json")
-            if (nf.exists()) JSONObject(nf.readText()) else null
-        }.getOrNull()
-
-        val note = sidecarNote?.optString("note").takeUnless { it.isNullOrBlank() }
-            ?: json.optString("note", "")
+        val note = json.optString("note", "")
         val tags = buildList {
-            val tArr = sidecarNote?.optJSONArray("tags") ?: json.optJSONArray("tags")
+            val tArr = json.optJSONArray("tags")
             if (tArr != null) {
                 for (i in 0 until tArr.length()) {
                     val v = tArr.optString(i)
@@ -516,7 +636,8 @@ object UnifiedManifestCodec {
             json.optBoolean("locked", false)
         val pinned = File(dir, ".pinned").exists() || json.optBoolean("pinned", false)
         val verified = json.optBoolean("verified", true)
-        val encrypted = json.optBoolean("encrypted", false) ||
+        val encrypted = usedUserPassword ||
+            json.optBoolean("encrypted", false) ||
             File(dir, "apk.zip.rvb2").exists() ||
             File(dir, "special.zip.rvb2").exists() ||
             File(dir, "path.zip.rvb2").exists()
@@ -567,6 +688,7 @@ object UnifiedManifestCodec {
                     mode = json.optString("mode", "full"),
                     compression = json.optString("compression", "zstd"),
                     encrypted = encrypted,
+                    metadataUnlocked = metadataUnlocked,
                     locked = locked,
                     pinned = pinned,
                     verified = verified,
@@ -623,6 +745,7 @@ object UnifiedManifestCodec {
                     mode = json.optString("mode", "full"),
                     compression = json.optString("compression", "zip"),
                     encrypted = encrypted,
+                    metadataUnlocked = metadataUnlocked,
                     locked = locked,
                     pinned = pinned,
                     verified = verified,
@@ -666,6 +789,7 @@ object UnifiedManifestCodec {
                     mode = json.optString("mode", if (backupType == FolderBackupType.INCREMENTAL) "incremental" else "base"),
                     compression = json.optString("compression", "zstd"),
                     encrypted = encrypted,
+                    metadataUnlocked = metadataUnlocked,
                     locked = locked,
                     pinned = pinned,
                     verified = verified,
@@ -717,6 +841,7 @@ object UnifiedManifestCodec {
                     mode = json.optString("mode", "full"),
                     compression = json.optString("compression", "zstd"),
                     encrypted = encrypted,
+                    metadataUnlocked = metadataUnlocked,
                     locked = locked,
                     pinned = pinned,
                     verified = verified,

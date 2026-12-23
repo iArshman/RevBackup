@@ -59,9 +59,17 @@ class RunRestoreUseCase(
         allowInteractiveFallback: Boolean = true,
         onProgress: (percent: Int, phase: String, item: String) -> Unit
     ): RevResult<RevPrivilegedAppEngine.RestoreExecutionOutcome> {
-        val manifestFile = File(request.ref, "manifest.json")
+        val refDir = File(request.ref)
+        val manifestFile = File(refDir, "manifest.json")
+        val manifestJson = if (manifestFile.isFile) {
+            val cands = listOfNotNull(request.passphrase.takeIf { it.isNotBlank() })
+            com.revbackup.core.crypto.RevSealedMetadata.readJsonFileOrNull(manifestFile, cands)?.json
+        } else {
+            null
+        }
         val resolvedPkg = request.packageName.ifBlank {
-            runCatching { JSONObject(manifestFile.readText()).optString("package", "") }.getOrDefault("")
+            manifestJson?.optString("package", "")?.takeIf { it.isNotBlank() }
+                ?: refDir.parentFile?.name.orEmpty()
         }
         val skipReason = RevSecurityGuards.skipReasonForPackage(
             packageName = resolvedPkg,
@@ -73,9 +81,8 @@ class RunRestoreUseCase(
             return RevResult.Err(RevError.InvalidInput(skipReason, "ERR_SKIPPED_PACKAGE"))
         }
 
-        val isRevCoreManifest = runCatching {
-            manifestFile.exists() && JSONObject(manifestFile.readText()).optString("engine", "").startsWith("revcore")
-        }.getOrDefault(false)
+        val isRevCoreManifest = (manifestJson?.optString("engine", "")?.startsWith("revcore") == true) ||
+            (manifestFile.isFile && refDir.list()?.any { it.contains(".tar") } == true)
         val needsPrivilegedRestore = request.items.any { it != com.revbackup.core.model.BackupItemType.APK } ||
             request.includeSsaid || request.includeNetpolicy || request.deepSpoof || request.asSystem
 

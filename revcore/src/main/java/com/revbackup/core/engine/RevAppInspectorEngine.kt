@@ -323,24 +323,35 @@ class RevAppInspectorEngine(
             onProgress(pct.coerceIn(5, 98), "verifying", rec.label)
             val dir = File(rec.ref)
             val mfFile = File(dir, "manifest.json")
-            if (!mfFile.exists()) {
+            val hasMf = mfFile.isFile && RevSealedMetadata.isEncryptedMetadataFile(mfFile)
+            val isSba = !hasMf && com.revbackup.core.sba.SbaLayoutManager.isSbaBackupDir(dir)
+            if (!hasMf && !isSba) {
                 badCount++
                 issues.add("${rec.label}: manifest missing")
                 return@forEachIndexed
             }
             val valid = runCatching {
                 val unifiedMf = store.unifiedStore.inspectBackupWithStoredKeys(dir, BackupKind.APP)
-                if (unifiedMf != null && RevSealedMetadata.hasSealedMetadata(dir) && unifiedMf.parts.isEmpty()) {
-                    // Sealed with an unknown external passphrase: confirm container & payload files exist and are non-empty
+                if (unifiedMf != null && !unifiedMf.metadataUnlocked) {
+                    // Password-locked backup: confirm encrypted metadata file + non-empty payload exists
+                    val metaFile = if (hasMf) mfFile else File(dir, com.revbackup.core.sba.SbaLayoutManager.METADATA_FILE_NAME)
                     val hasPayload = dir.listFiles()?.any { f ->
-                        f.isFile && f.length() > 0L && (
-                            f.name.endsWith(".rvb2") && f.name != RevSealedMetadata.SEALED_META_FILE ||
+                        f.isFile && f.length() > 0L && f.name != metaFile.name && (
+                            f.name.endsWith(".rvb2") ||
                                 f.name.endsWith(".zip") ||
                                 f.name.endsWith(".tar.zst") ||
-                                f.name.endsWith(".tar.gz")
+                                f.name.endsWith(".tar.gz") ||
+                                f.name.endsWith(".app") ||
+                                f.name.endsWith(".dat") ||
+                                f.name.endsWith(".extdat") ||
+                                f.name.endsWith(".exp") ||
+                                f.name.endsWith(".med") ||
+                                f.name.endsWith(".splits") ||
+                                f.name.endsWith(".libs") ||
+                                f.name.endsWith(".extra")
                             )
                     } == true
-                    File(dir, RevSealedMetadata.SEALED_META_FILE).length() > 0L && hasPayload
+                    metaFile.isFile && metaFile.length() > 0L && hasPayload
                 } else if (unifiedMf != null && unifiedMf.parts.isNotEmpty()) {
                     var allMatch = true
                     var checkedAny = false
@@ -369,48 +380,7 @@ class RevAppInspectorEngine(
                     }
                     allMatch && checkedAny
                 } else {
-                    val m = JSONObject(mfFile.readText())
-                    val partsArr = m.optJSONArray("parts") ?: m.optJSONArray("items_meta")
-                    if (partsArr != null && partsArr.length() > 0) {
-                        var allMatch = true
-                        var checkedAny = false
-                        for (i in 0 until partsArr.length()) {
-                            val io = partsArr.getJSONObject(i)
-                            val status = io.optString("status", "SUCCESS").uppercase(Locale.US)
-                            if (status != "SUCCESS") continue
-                            val arcName = io.optString("archive").ifBlank { io.optString("archive_file") }
-                            val snapRepo = io.optString("snapshot_repo")
-                            val snapId = io.optString("snapshot_id")
-                            val mirrorDir = io.optString("mirror_dir")
-                            if (arcName.isNotBlank()) {
-                                checkedAny = true
-                                val arcFile = File(dir, arcName)
-                                val expected = io.optString("sha256", "")
-                                if (!arcFile.isFile || (expected.isNotBlank() && sha256OfFile(arcFile) != expected)) {
-                                    allMatch = false
-                                    break
-                                }
-                            } else if (snapRepo.isNotBlank()) {
-                                checkedAny = true
-                                if (!isHealthySnapshotRepo(snapRepo, snapId)) {
-                                    allMatch = false
-                                    break
-                                }
-                            } else if (mirrorDir.isNotBlank()) {
-                                checkedAny = true
-                                if (!isHealthyMirrorDir(mirrorDir)) {
-                                    allMatch = false
-                                    break
-                                }
-                            }
-                        }
-                        allMatch && checkedAny
-                    } else {
-                        val arcName = m.optString("archive_file", "apk.zip")
-                        val arcFile = File(dir, arcName)
-                        val expected = m.optString("sha256", "")
-                        arcFile.isFile && (expected.isBlank() || sha256OfFile(arcFile) == expected)
-                    }
+                    false
                 }
             }.getOrDefault(false)
 
@@ -438,17 +408,60 @@ class RevAppInspectorEngine(
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(ref)
+            val pkgHint = dir.parentFile?.name.orEmpty()
+            val candidatePasses = store.resolveCandidatePasswords(pkgHint, passphrase)
+            if (com.revbackup.core.sba.SbaLayoutManager.isSbaBackupDir(dir) &&
+                !com.revbackup.core.sba.SbaLayoutManager.isLegacyBackupDir(dir)
+            ) {
+                onProgress(20, "verifying", "metadata")
+                val meta = com.revbackup.core.sba.SbaLayoutManager.readMetadata(
+                    backupDir = dir,
+                    passphrase = passphrase,
+                    candidatePassphrases = candidatePasses
+                )
+                val pkg = meta.packageName.ifBlank { pkgHint }
+                var checkedParts = 0
+                for ((code, pm) in meta.parts) {
+                    val partFile = com.revbackup.core.sba.SbaLayoutManager.findPartFile(dir, code, pkg)
+                        ?: error("ERR_MISSING_ARCHIVE: Missing SBA part '$code'")
+                    onProgress(60, "verifying", partFile.name)
+                    if (code == com.revbackup.core.sba.SbaContainerFormat.PART_APP) {
+                        if (!com.revbackup.core.sba.SbaLayoutManager.hasApkZipMagic(partFile)) {
+                            error("ERR_VERIFY: Invalid APK header in ${partFile.name}")
+                        }
+                    } else {
+                        if (!com.revbackup.core.sba.SbaLayoutManager.hasSbaMagic(partFile)) {
+                            error("ERR_VERIFY: Invalid SBA container header in ${partFile.name}")
+                        }
+                        if (pm.isEncrypted) {
+                            if (candidatePasses.isEmpty()) {
+                                error("ERR_PASSPHRASE_REQUIRED: Passphrase required to verify ${partFile.name}")
+                            }
+                            val matched = candidatePasses.any { cand ->
+                                com.revbackup.core.sba.SbaContainerReader.verifyPassphraseFast(partFile, cand)
+                            }
+                            if (!matched) {
+                                error("ERR_WRONG_PASSWORD: Wrong password for encrypted part ${partFile.name}")
+                            }
+                        }
+                    }
+                    checkedParts++
+                }
+                if (checkedParts == 0) error("ERR_MISSING_ARCHIVE: No verifiable SBA parts found")
+                onProgress(100, "verified", "test-ok")
+                appendAudit("restore-test", pkg.ifBlank { dir.name }, "ok", "Verified $checkedParts SBA part(s) cleanly", "ERR_NONE")
+                return@runCatching "Verified encrypted metadata and $checkedParts SBA part(s) cleanly."
+            }
             val manifestFile = File(dir, "manifest.json")
             if (!manifestFile.exists()) error("ERR_BAD_REF: manifest.json missing")
-            val rawManifest = JSONObject(manifestFile.readText())
-            val pkg = rawManifest.optString("package", rawManifest.optString("scope_id", dir.parentFile?.name.orEmpty()))
-            val candidatePasses = store.resolveCandidatePasswords(pkg, passphrase)
             val primaryPass = candidatePasses.firstOrNull().orEmpty()
             val oldPasses = candidatePasses.drop(1)
-            val unsealRes = RevPasswordKeyring.unsealManifestWithFallback(dir, rawManifest, primaryPass, oldPasses, strict = true)
+            val unsealRes = RevPasswordKeyring.readEncryptedManifestWithFallback(dir, primaryPass, oldPasses, strict = true)
+                ?: error("ERR_PASSPHRASE_REQUIRED: Failed to decrypt backup metadata")
             val manifest = unsealRes.manifest
+            val pkg = manifest.optString("package", manifest.optString("scope_id", pkgHint))
             val effectivePass = unsealRes.matchedPassphrase.ifBlank { primaryPass }
-            val encrypted = manifest.optBoolean("encrypted", false)
+            val encrypted = manifest.optBoolean("encrypted", false) || !unsealRes.usedAppObfuscationKey
             val partsArr = manifest.optJSONArray("parts") ?: manifest.optJSONArray("items_meta")
             val explicitPrimary = manifest.optString("archive_file", "")
             val archiveName = when {

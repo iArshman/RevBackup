@@ -27,7 +27,7 @@ class RevV23SealedMetadataTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun sealedMetadata_scrubsSensitiveFieldsAndUnsealsWithPassphrase() {
+    fun encryptedMetadata_hidesAllFieldsOnDiskAndDecryptsWithPassphrase() {
         val dir = tempFolder.newFolder("sealed_snap")
         val full = JSONObject().apply {
             put("package", "com.secret.messenger")
@@ -47,39 +47,42 @@ class RevV23SealedMetadataTest {
         }
 
         val pass = "SuperSecretVaultPass#99"
-        val pub = RevSealedMetadata.sealManifest(dir, full, pass)
+        val mfFile = File(dir, "manifest.json")
+        RevSealedMetadata.writeJsonAtomic(mfFile, full, pass)
 
-        assertTrue(File(dir, RevSealedMetadata.SEALED_META_FILE).exists())
-        assertTrue(pub.optBoolean("metadata_sealed", false))
-        assertEquals("com.secret.messenger", pub.optString("package"))
-        assertFalse("label must be scrubbed", pub.has("label"))
-        assertFalse("permissions must be scrubbed", pub.has("granted_permissions"))
-        assertFalse("ssaid must be scrubbed", pub.has("ssaid"))
-        assertFalse("items_meta must be scrubbed", pub.has("items_meta"))
-        assertFalse("notification_policy_xml must be scrubbed", pub.has("notification_policy_xml"))
+        assertTrue(mfFile.isFile)
+        assertTrue(RevSealedMetadata.isEncryptedMetadataFile(mfFile))
+        assertTrue(RevSealedMetadata.isPasswordEncryptedMetadataFile(mfFile))
+        assertFalse("Separate meta.rvb2 must not be created", File(dir, "meta.rvb2").exists())
 
-        // Without password -> locked, no secret fields leaked
-        val (lockedJson, unlockedNoPass) = RevSealedMetadata.unsealManifest(dir, pub, "", strict = false)
-        assertFalse(unlockedNoPass)
-        assertFalse(lockedJson.has("ssaid"))
+        val onDiskStr = String(mfFile.readBytes(), Charsets.ISO_8859_1)
+        for (secret in listOf(
+            "com.secret.messenger", "Secret Messenger", "deadbeefcafebabe",
+            "RECORD_AUDIO", "AccService", "NotifListener", "org.apache.http.legacy.jar"
+        )) {
+            assertFalse("Plaintext '$secret' must never appear on disk", onDiskStr.contains(secret))
+        }
 
-        // Wrong password -> locked (non-strict) / throws (strict)
-        val (_, unlockedWrong) = RevSealedMetadata.unsealManifest(dir, pub, "WrongPass", strict = false)
-        assertFalse(unlockedWrong)
+        // Without password -> locked
+        assertNull(RevSealedMetadata.readJsonFileOrNull(mfFile, emptyList()))
+
+        // Wrong password -> null (non-strict) / throws SecurityException (strict)
+        assertNull(RevSealedMetadata.readJsonFileOrNull(mfFile, listOf("WrongPass")))
         try {
-            RevSealedMetadata.unsealManifest(dir, pub, "WrongPass", strict = true)
+            RevSealedMetadata.readJsonFileStrict(mfFile, listOf("WrongPass"))
             fail("Expected SecurityException for wrong password in strict mode")
-        } catch (_: javax.crypto.AEADBadTagException) {
-            // expected
+        } catch (e: SecurityException) {
+            assertTrue(e.message.orEmpty().contains("ERR_WRONG_PASSWORD"))
         }
 
         // Correct password -> full metadata restored
-        val (unsealed, unlockedOk) = RevSealedMetadata.unsealManifest(dir, pub, pass, strict = true)
-        assertTrue(unlockedOk)
-        assertEquals("Secret Messenger", unsealed.optString("label"))
-        assertEquals("deadbeefcafebabe", unsealed.optString("ssaid"))
-        assertEquals(2, unsealed.optJSONArray("granted_permissions")?.length())
-        assertEquals(1, unsealed.optJSONArray("items_meta")?.length())
+        val decrypted = RevSealedMetadata.readJsonFileStrict(mfFile, listOf(pass))
+        assertFalse(decrypted.usedAppObfuscationKey)
+        assertEquals(pass, decrypted.matchedPassphrase)
+        assertEquals("Secret Messenger", decrypted.json.optString("label"))
+        assertEquals("deadbeefcafebabe", decrypted.json.optString("ssaid"))
+        assertEquals(2, decrypted.json.optJSONArray("granted_permissions")?.length())
+        assertEquals(1, decrypted.json.optJSONArray("items_meta")?.length())
     }
 
     @Test
@@ -93,7 +96,7 @@ class RevV23SealedMetadataTest {
         val store = RevVaultStore(env)
         val browser = RevVaultBrowserEngine(store)
 
-        val snapDir = File(root, "com.example.sealed/20261212_100000").apply { mkdirs() }
+        val snapDir = File(root, "apps/com.example.sealed/20261212_100000").apply { mkdirs() }
         val pass = "DetailUnlockPass!77"
         val raw = JSONObject().apply {
             put("package", "com.example.sealed")
@@ -110,12 +113,12 @@ class RevV23SealedMetadataTest {
             put("shared_libs", JSONArray(listOf("libtest.so")))
             put("items_meta", JSONArray().put(JSONObject().put("type", "data").put("archive", "data.tar.zst.rvb2").put("size", 2048L)))
         }
-        val publicManifest = RevSealedMetadata.sealManifest(snapDir, raw, pass)
-        File(snapDir, "manifest.json").writeText(publicManifest.toString(2))
+        RevSealedMetadata.writeJsonAtomic(File(snapDir, "manifest.json"), raw, pass)
 
         val lockedDetail = browser.getLocalBackupDetailInfo(snapDir.absolutePath, "")
         assertNotNull(lockedDetail)
         assertFalse(lockedDetail!!.unlocked)
+        assertEquals("com.example.sealed", lockedDetail.packageName)
         assertEquals(0, lockedDetail.grantedPermsCount)
         assertFalse(lockedDetail.hasAccessibilityService)
 

@@ -160,7 +160,8 @@ class RevV23CodecAndXattrTest {
         assertTrue(md.exists())
         assertTrue(py.exists())
         assertTrue(md.readText().contains("lz4 -dc data.tar.lz4 | tar -xf -"))
-        assertTrue(md.readText().contains("meta.rvb2"))
+        assertTrue(md.readText().contains("manifest.json"))
+        assertFalse("RECOVERY.md must not leak packageName", md.readText().contains("com.example.vault"))
         assertTrue(py.readText().contains("RVB2"))
         assertTrue(py.readText().contains("derive_argon2id"))
     }
