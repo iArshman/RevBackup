@@ -826,14 +826,9 @@ class RevDaemonImpl(
             return errorJson("ERR_SKIPPED_PACKAGE", "Refusing to overwrite protected package $packageName")
         }
         if (apkPaths.isNullOrEmpty()) return errorJson("ERR_NO_APKS", "No APK files supplied")
-        val files = apkPaths
-            .map { File(resolveBypassPath(it)) }
-            .sortedWith(
-                compareBy<File> {
-                    val n = it.name.lowercase()
-                    if (n == "base.apk" || n == "base-master.apk" || n.startsWith("base_")) 0 else 1
-                }.thenBy { it.name }
-            )
+        val files = RevDaemonBinderFastOps.sortApkFilesBaseFirst(
+            apkPaths.map { File(resolveBypassPath(it)) }
+        )
         for (f in files) {
             if (!RevSecurityGuards.isAllowedReadPath(f.absolutePath) || !f.exists() || !f.isFile) {
                 return errorJson("ERR_NOT_FOUND", "APK missing or unreadable: ${f.name}")
@@ -946,9 +941,10 @@ class RevDaemonImpl(
 
             val toolPrefix = if (useNativeCmd) listOf("cmd", "package") else listOf("pm")
             for ((idx, apk) in files.withIndex()) {
+                val stageName = RevDaemonBinderFastOps.resolveSessionStageName(idx, apk)
                 val writeCmd = toolPrefix + listOf(
                     "install-write", "-S", apk.length().toString(),
-                    sessionId, "${idx}_${apk.name}", "-"
+                    sessionId, stageName, "-"
                 )
                 val writeProc = ProcessBuilder(writeCmd).redirectErrorStream(true).start()
                 val writeOutHolder = java.util.concurrent.atomic.AtomicReference("")

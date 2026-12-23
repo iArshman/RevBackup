@@ -696,7 +696,7 @@ private fun auditToTaskLogEntries(auditLogs: List<AuditLogEntry>): List<Diagnost
             append(entry.detail.ifBlank { entry.code.ifBlank { entry.status } })
         }
         DiagnosticLogEntry(
-            id = (idx + 1).toLong(),
+            id = (auditLogs.size - idx).toLong(),
             timestampMs = parseAuditTimestampMs(entry.timestamp),
             level = lvl,
             category = "audit",

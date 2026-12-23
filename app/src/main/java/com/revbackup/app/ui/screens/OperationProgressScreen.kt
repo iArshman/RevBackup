@@ -928,18 +928,29 @@ internal fun TaskLogList(
             )
         }
     } else {
-        SelectionContainer {
-            LazyColumn(
-                state = logListState,
-                modifier = modifier.testTag(testTag),
-                contentPadding = PaddingValues(vertical = 4.dp)
-            ) {
-                itemsIndexed(entries, key = { idx, it -> "${idx}_${it.id}_${it.timestampMs}" }) { _, entry ->
-                    val msgColor = when {
-                        entry.level.equals("ERROR", ignoreCase = true) -> cs.error
-                        entry.level.equals("WARN", ignoreCase = true) -> vault.warning
-                        else -> cs.onSurface
-                    }
+        val rowKeys = remember(entries) {
+            val seen = HashSet<String>(entries.size * 2)
+            entries.mapIndexed { idx, it ->
+                val base = if (it.id > 0L) {
+                    "id_${it.id}_${it.timestampMs}"
+                } else {
+                    "ts_${it.timestampMs}_${it.tag.hashCode()}_${it.message.hashCode()}"
+                }
+                if (seen.add(base)) base else "${base}_$idx"
+            }
+        }
+        LazyColumn(
+            state = logListState,
+            modifier = modifier.testTag(testTag),
+            contentPadding = PaddingValues(vertical = 4.dp)
+        ) {
+            itemsIndexed(entries, key = { idx, _ -> rowKeys[idx] }) { _, entry ->
+                val msgColor = when {
+                    entry.level.equals("ERROR", ignoreCase = true) -> cs.error
+                    entry.level.equals("WARN", ignoreCase = true) -> vault.warning
+                    else -> cs.onSurface
+                }
+                SelectionContainer {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -968,11 +979,11 @@ internal fun TaskLogList(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = cs.outlineVariant.copy(alpha = 0.45f)
-                    )
                 }
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = cs.outlineVariant.copy(alpha = 0.45f)
+                )
             }
         }
     }

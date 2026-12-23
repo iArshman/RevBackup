@@ -377,8 +377,9 @@ class LocalPackageInstaller(private val env: EngineEnvironment) {
                 var writtenBytes = 0L
                 val buf = ByteArray(STREAM_BUFFER_SIZE)
                 validApks.forEachIndexed { index, apk ->
-                    onProgress(65 + ((index * 20) / validApks.size.coerceAtLeast(1)), "staging-apk", apk.name)
-                    session.openWrite(apk.name, 0, apk.length()).use { out ->
+                    val safeName = apk.name.ifBlank { "split_$index.apk" }
+                    onProgress(65 + ((index * 20) / validApks.size.coerceAtLeast(1)), "staging-apk", safeName)
+                    session.openWrite("${index}_$safeName", 0, apk.length()).use { out ->
                         BufferedInputStream(FileInputStream(apk), STREAM_BUFFER_SIZE).use { input ->
                             while (true) {
                                 val read = input.read(buf)
@@ -435,7 +436,7 @@ class LocalPackageInstaller(private val env: EngineEnvironment) {
                 .sortedWith(
                     compareBy<Pair<String, File>> { (label, _) ->
                         val n = label.lowercase()
-                        if (n == "base.apk" || n == "base-master.apk" || n.startsWith("base_")) 0 else 1
+                        if (n == "base.apk" || n == "base-master.apk" || n.startsWith("base_") || n.endsWith(".app")) 0 else 1
                     }.thenBy { it.first }
                 )
             if (valid.isEmpty()) error("ERR_NO_APK: No valid raw APK files found")
@@ -459,7 +460,12 @@ class LocalPackageInstaller(private val env: EngineEnvironment) {
                 var writtenBytes = 0L
                 val buf = ByteArray(STREAM_BUFFER_SIZE)
                 valid.forEachIndexed { index, (label, file) ->
-                    val safeName = label.substringAfterLast('/').ifBlank { "base_$index.apk" }
+                    val rawName = label.substringAfterLast('/').trim()
+                    val safeName = when {
+                        rawName.isBlank() || rawName.endsWith(".app", ignoreCase = true) -> "base.apk"
+                        rawName.endsWith(".apk", ignoreCase = true) -> rawName
+                        else -> "$rawName.apk"
+                    }
                     onProgress(65 + ((index * 20) / valid.size.coerceAtLeast(1)), "streaming-apk", safeName)
                     session.openWrite("${index}_$safeName", 0, file.length()).use { out ->
                         BufferedInputStream(FileInputStream(file), STREAM_BUFFER_SIZE).use { input ->

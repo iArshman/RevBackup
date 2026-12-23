@@ -195,8 +195,78 @@ internal object RevDaemonBinderFastOps {
         }.getOrNull()
     }
 
+    internal enum class OpenWriteDisposition {
+        PLATFORM_SESSION,
+        FILE_BRIDGE_STREAM,
+        RAW_FD_STREAM,
+        FALLBACK_TO_SHELL
+    }
+
+    internal fun isBaseApkFileName(name: String): Boolean {
+        val n = name.lowercase()
+        return n == "base.apk" || n == "base-master.apk" || n.startsWith("base_") || n.endsWith(".app")
+    }
+
+    internal fun sortApkFilesBaseFirst(files: List<File>): List<File> =
+        files.sortedWith(
+            compareBy<File> { if (isBaseApkFileName(it.name)) 0 else 1 }
+                .thenBy { it.name }
+        )
+
+    internal fun resolveSessionStageName(index: Int, apkFile: File): String {
+        val raw = apkFile.name.substringAfterLast('/').substringAfterLast('\\').trim()
+        val normalized = when {
+            raw.isBlank() || raw.endsWith(".app", ignoreCase = true) -> "base.apk"
+            raw.endsWith(".apk", ignoreCase = true) -> raw
+            else -> "$raw.apk"
+        }
+        return "${index}_$normalized"
+    }
+
+    internal fun classifyOpenWriteDisposition(
+        hasPlatformSession: Boolean,
+        isSocketFd: Boolean,
+        hasFileBridgeStream: Boolean
+    ): OpenWriteDisposition = when {
+        hasPlatformSession -> OpenWriteDisposition.PLATFORM_SESSION
+        isSocketFd && hasFileBridgeStream -> OpenWriteDisposition.FILE_BRIDGE_STREAM
+        isSocketFd -> OpenWriteDisposition.FALLBACK_TO_SHELL
+        else -> OpenWriteDisposition.RAW_FD_STREAM
+    }
+
+    internal fun isSocketFdMode(stMode: Int): Boolean =
+        android.system.OsConstants.S_ISSOCK(stMode)
+
+    private fun isSocketFileDescriptor(fd: java.io.FileDescriptor): Boolean =
+        runCatching { isSocketFdMode(android.system.Os.fstat(fd).st_mode) }.getOrDefault(false)
+
+    private fun wrapFileBridgeOutputStream(pfd: ParcelFileDescriptor): java.io.OutputStream? {
+        return runCatching {
+            val cls = Class.forName("android.os.FileBridge\$FileBridgeOutputStream")
+            runCatching {
+                cls.getDeclaredConstructor(ParcelFileDescriptor::class.java)
+                    .apply { isAccessible = true }
+                    .newInstance(pfd) as? java.io.OutputStream
+            }.getOrNull() ?: runCatching {
+                val inner = cls.getDeclaredConstructor(java.io.FileDescriptor::class.java)
+                    .apply { isAccessible = true }
+                    .newInstance(pfd.fileDescriptor) as? java.io.OutputStream ?: return@runCatching null
+                object : java.io.FilterOutputStream(inner) {
+                    override fun write(b: ByteArray, off: Int, len: Int) = inner.write(b, off, len)
+                    override fun close() {
+                        try {
+                            inner.close()
+                        } finally {
+                            runCatching { pfd.close() }
+                        }
+                    }
+                }
+            }.getOrNull()
+        }.getOrNull()
+    }
+
     /**
-     * Installs base + split APKs directly through `IPackageInstaller`
+     * Installs base + split APK files directly through `IPackageInstaller`
      * over Binder inside the already-warm privileged daemon VM — ZERO `pm` / `app_process` spawns
      * and ZERO subprocess stdin pipes!
      *
@@ -215,14 +285,20 @@ internal object RevDaemonBinderFastOps {
         timingsOut: MutableMap<String, Long>? = null
     ): Pair<Boolean, String>? {
         if (apkFiles.isEmpty()) return false to "No APK files supplied"
+        val orderedApks = sortApkFilesBaseFirst(apkFiles)
+        for (apk in orderedApks) {
+            if (!apk.exists() || !apk.isFile || !apk.canRead() || apk.length() <= 0L) {
+                return false to "APK file missing, unreadable, or empty: ${apk.name}"
+            }
+        }
         val installerSvc = getPackageInstallerService() ?: return null
-        val totalSize = apkFiles.sumOf { it.length() }
+        val totalSize = orderedApks.sumOf { it.length() }
         val createStartNs = System.nanoTime()
 
         // Build SessionParams with standard pm install-create flags
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setSize(totalSize)
-            setAppPackageName(packageName)
+            if (packageName.isNotBlank()) setAppPackageName(packageName)
             if (Build.VERSION.SDK_INT >= 31) {
                 runCatching { setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED) }
                 runCatching { setInstallReason(4) } // PackageManager.INSTALL_REASON_USER
@@ -313,7 +389,7 @@ internal object RevDaemonBinderFastOps {
             }
         }
 
-        // Open session and stream every APK directly over kernel ParcelFileDescriptor pipe (256 KiB buffer)
+        // Open session and stream every APK using PackageInstaller.Session (respecting FileBridge when enabled)
         val session = runCatching {
             installerSvc.javaClass.getMethod("openSession", Int::class.javaPrimitiveType)
                 .invoke(installerSvc, sessionId)
@@ -323,16 +399,34 @@ internal object RevDaemonBinderFastOps {
             return null
         }
 
-        val openWriteMethod = runCatching {
-            session.javaClass.getMethod(
-                "openWrite",
-                String::class.java,
-                Long::class.javaPrimitiveType,
-                Long::class.javaPrimitiveType
-            )
+        val piSession: PackageInstaller.Session? = runCatching {
+            val iSessionCls = Class.forName("android.content.pm.IPackageInstallerSession")
+            PackageInstaller.Session::class.java
+                .getDeclaredConstructor(iSessionCls)
+                .apply { isAccessible = true }
+                .newInstance(session)
         }.getOrNull()
-        if (openWriteMethod == null) {
-            runCatching { session.javaClass.getMethod("close").invoke(session) }
+
+        fun closeSessionQuietly() {
+            if (piSession != null) {
+                runCatching { piSession.close() }
+            } else {
+                runCatching { session.javaClass.getMethod("close").invoke(session) }
+            }
+        }
+
+        val openWriteMethod = if (piSession == null) {
+            runCatching {
+                session.javaClass.getMethod(
+                    "openWrite",
+                    String::class.java,
+                    Long::class.javaPrimitiveType,
+                    Long::class.javaPrimitiveType
+                )
+            }.getOrNull()
+        } else null
+        if (piSession == null && openWriteMethod == null) {
+            closeSessionQuietly()
             abandonQuietly()
             return null
         }
@@ -341,23 +435,57 @@ internal object RevDaemonBinderFastOps {
         val writeStartNs = System.nanoTime()
         var writtenBytes = 0L
         val copyBuf = ByteArray(256 * 1024)
-        for ((idx, apk) in apkFiles.withIndex()) {
+        for ((idx, apk) in orderedApks.withIndex()) {
+            val stageName = resolveSessionStageName(idx, apk)
             val writeOk = runCatching {
-                val pfd = openWriteMethod.invoke(session, "${idx}_${apk.name}", 0L, apk.length()) as? ParcelFileDescriptor
-                    ?: return@runCatching false
                 var fileBytes = 0L
-                ParcelFileDescriptor.AutoCloseOutputStream(pfd).use { out ->
-                    FileInputStream(apk).use { inp ->
-                        while (true) {
-                            val n = inp.read(copyBuf)
-                            if (n < 0) break
-                            if (n == 0) continue
-                            out.write(copyBuf, 0, n)
-                            fileBytes += n
+                if (piSession != null) {
+                    piSession.openWrite(stageName, 0L, apk.length()).use { out ->
+                        FileInputStream(apk).use { inp ->
+                            while (true) {
+                                val n = inp.read(copyBuf)
+                                if (n < 0) break
+                                if (n == 0) continue
+                                out.write(copyBuf, 0, n)
+                                fileBytes += n
+                            }
+                        }
+                        out.flush()
+                        piSession.fsync(out)
+                    }
+                } else {
+                    val pfd = openWriteMethod!!.invoke(session, stageName, 0L, apk.length()) as? ParcelFileDescriptor
+                        ?: return@runCatching false
+                    val isSock = isSocketFileDescriptor(pfd.fileDescriptor)
+                    val fbStream = if (isSock) wrapFileBridgeOutputStream(pfd) else null
+                    val disposition = classifyOpenWriteDisposition(
+                        hasPlatformSession = false,
+                        isSocketFd = isSock,
+                        hasFileBridgeStream = fbStream != null
+                    )
+                    val outStream: java.io.OutputStream = when (disposition) {
+                        OpenWriteDisposition.FILE_BRIDGE_STREAM -> fbStream!!
+                        OpenWriteDisposition.RAW_FD_STREAM -> ParcelFileDescriptor.AutoCloseOutputStream(pfd)
+                        else -> {
+                            runCatching { pfd.close() }
+                            return@runCatching false
                         }
                     }
-                    out.flush()
-                    runCatching { pfd.fileDescriptor.sync() }
+                    outStream.use { out ->
+                        FileInputStream(apk).use { inp ->
+                            while (true) {
+                                val n = inp.read(copyBuf)
+                                if (n < 0) break
+                                if (n == 0) continue
+                                out.write(copyBuf, 0, n)
+                                fileBytes += n
+                            }
+                        }
+                        out.flush()
+                        if (!isSock) {
+                            runCatching { pfd.fileDescriptor.sync() }
+                        }
+                    }
                 }
                 writtenBytes += fileBytes
                 // A short read (e.g. FUSE-backed /sdcard path read by a shell/root uid) would otherwise commit a
@@ -365,7 +493,7 @@ internal object RevDaemonBinderFastOps {
                 fileBytes == apk.length()
             }.getOrDefault(false)
             if (!writeOk) {
-                runCatching { session.javaClass.getMethod("close").invoke(session) }
+                closeSessionQuietly()
                 abandonQuietly()
                 return null
             }
@@ -420,27 +548,31 @@ internal object RevDaemonBinderFastOps {
                 IntentSender::class.java.getDeclaredConstructor(IBinder::class.java).apply { isAccessible = true }.newInstance(iIntentSenderBinder)
             }
         }.getOrNull() ?: run {
-            runCatching { session.javaClass.getMethod("close").invoke(session) }
+            closeSessionQuietly()
             abandonQuietly()
             return null
         }
 
         val commitStartNs = System.nanoTime()
         val committed = runCatching {
-            val m2 = session.javaClass.methods.firstOrNull {
-                it.name == "commit" &&
-                    it.parameterTypes.size == 2 &&
-                    it.parameterTypes[0] == IntentSender::class.java &&
-                    it.parameterTypes[1] == Boolean::class.javaPrimitiveType
-            }
-            if (m2 != null) {
-                m2.invoke(session, intentSender, false)
+            if (piSession != null) {
+                piSession.commit(intentSender)
             } else {
-                session.javaClass.getMethod("commit", IntentSender::class.java).invoke(session, intentSender)
+                val m2 = session.javaClass.methods.firstOrNull {
+                    it.name == "commit" &&
+                        it.parameterTypes.size == 2 &&
+                        it.parameterTypes[0] == IntentSender::class.java &&
+                        it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+                }
+                if (m2 != null) {
+                    m2.invoke(session, intentSender, false)
+                } else {
+                    session.javaClass.getMethod("commit", IntentSender::class.java).invoke(session, intentSender)
+                }
             }
             true
         }.getOrDefault(false)
-        runCatching { session.javaClass.getMethod("close").invoke(session) }
+        closeSessionQuietly()
         if (!committed) {
             abandonQuietly()
             return null
