@@ -2,6 +2,7 @@ package com.revbackup.app
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -135,6 +136,10 @@ class ShortcutsActivity : ComponentActivity() {
             kind: String,
             targetId: String
         ): Boolean {
+            // API 26+ ShortcutManager launches pinned shortcuts via LauncherApps.startShortcut()
+            // as the publisher package, so ShortcutsActivity stays android:exported="false".
+            // Pre-Oreo legacy INSTALL_SHORTCUT broadcasts launch from the launcher UID and would fail.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
             if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
             val launchIntent = Intent(context, ShortcutsActivity::class.java).apply {
                 action = Intent.ACTION_VIEW

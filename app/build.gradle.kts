@@ -117,6 +117,14 @@ android {
   }
 }
 
+if (enableCloud) {
+  androidComponents {
+    onVariants { variant ->
+      variant.sources.manifests.addStaticManifestFile("src/cloud/AndroidManifest.xml")
+    }
+  }
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
@@ -152,7 +160,9 @@ dependencies {
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.work.runtime.ktx)
-  implementation(libs.androidx.browser)
+  if (enableCloud) {
+    implementation(libs.androidx.browser)
+  }
   implementation(project(":revcore"))
   implementation("com.github.luben:zstd-jni:1.5.6-8@aar")
   implementation(libs.shizuku.api)

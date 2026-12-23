@@ -78,6 +78,14 @@ android {
   }
 }
 
+if (enableCloudBuild) {
+  androidComponents {
+    onVariants { variant ->
+      variant.sources.manifests.addStaticManifestFile("src/cloud/AndroidManifest.xml")
+    }
+  }
+}
+
 dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.kotlinx.coroutines.android)
