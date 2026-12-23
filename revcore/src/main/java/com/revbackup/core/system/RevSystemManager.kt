@@ -783,7 +783,7 @@ class RevSystemManager(
             "# RevBackup Recovery Guide\n\n" +
                 "Backups use standard portable formats:\n" +
                 "- Unencrypted: `.tar.zst` (POSIX TAR + PAX xattrs compressed with Zstandard) and `.zip` (APK bundles).\n" +
-                "- Encrypted: `.rvb2` / `.vdbenc` (1 MiB chunked AES-256-GCM with PBKDF2-HMAC-SHA256, 600,000 iterations).\n"
+                "- Encrypted: `.rvb2` (chunked AES-256-GCM with Argon2id or PBKDF2-HMAC-SHA256, 600,000 iterations).\n"
 
         fun parseAppOpsPairs(raw: String): List<Pair<String, String>> {
             val out = mutableListOf<Pair<String, String>>()

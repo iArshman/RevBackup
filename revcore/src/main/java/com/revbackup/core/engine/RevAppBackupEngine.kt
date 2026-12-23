@@ -1539,7 +1539,7 @@ class RevAppBackupEngine(
                             error("ERR_UNWRITABLE: Cannot create target directory $targetPath without privilege")
                         }
 
-                        val baseArcName = part.archiveFile.lowercase().removeSuffix(".rvb2").removeSuffix(".enc")
+                        val baseArcName = part.archiveFile.lowercase().removeSuffix(".rvb2")
                         val isTarArchive = baseArcName.contains(".tar")
                         var restoredFiles = 0
                         if (isTarArchive) {

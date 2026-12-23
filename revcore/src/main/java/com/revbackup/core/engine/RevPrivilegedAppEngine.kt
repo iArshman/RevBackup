@@ -1799,7 +1799,7 @@ class RevPrivilegedAppEngine(
                                     "obb" -> 1079      // AID_EXT_OBB_RW
                                     else -> 1023       // AID_MEDIA_RW
                                 }
-                                val cleanArcName = arcName.lowercase().removeSuffix(".rvb2").removeSuffix(".enc")
+                                val cleanArcName = arcName.lowercase().removeSuffix(".rvb2")
                                 val dt: Long
                                 val bytesOut: Long
                                 if (cleanArcName.endsWith(".zip")) {

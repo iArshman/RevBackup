@@ -141,7 +141,7 @@ object RevArchiveEngine {
                 else -> raw
             }
         }
-        val base = fileName.lowercase().removeSuffix(".rvb2").removeSuffix(".enc").removeSuffix(".vdb2").removeSuffix(".vdb1")
+        val base = fileName.lowercase().removeSuffix(".rvb2")
         return when {
             base.endsWith(".lz4") -> "lz4"
             base.endsWith(".gz") || base.endsWith(".tgz") -> "gzip"
@@ -172,8 +172,6 @@ object RevArchiveEngine {
             "$baseName.tar.lz4.rvb2",
             "$baseName.tar.gz.rvb2",
             "$baseName.tar.rvb2",
-            "$baseName.tar.zst.enc",
-            "$baseName.tar.gz.enc",
             "$baseName.tar.zst",
             "$baseName.tar.lz4",
             "$baseName.tar.gz",

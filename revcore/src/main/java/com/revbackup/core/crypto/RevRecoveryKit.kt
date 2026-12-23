@@ -50,7 +50,7 @@ object RevRecoveryKit {
             appendLine("- **Archive:** POSIX USTAR + PAX TAR (preserves symlinks, modes, SELinux labels & POSIX xattrs)")
             appendLine("- **Compression:** `$codec` (`zstd`, `lz4`, `gzip`, or raw `tar`)")
             if (encrypted) {
-                appendLine("- **Encryption:** `RVB2` v3 (RFC 9106 Argon2id + chunked AES-256-GCM) or `RVB2`/`VDB2` v2 (PBKDF2-HMAC-SHA256 600k + AES-256-GCM)")
+                appendLine("- **Encryption:** `RVB2` v3/v4 (RFC 9106 Argon2id + chunked AES-256-GCM) or `RVB2` v2 (PBKDF2-HMAC-SHA256 600k + AES-256-GCM)")
                 appendLine("- **Sealed Metadata:** `meta.rvb2` holds encrypted permissions, labels, AppOps, and file list.")
                 appendLine()
                 appendLine("## Decrypt on PC (Linux / macOS / Windows)")
@@ -71,7 +71,7 @@ object RevRecoveryKit {
     }
 
     val PYTHON_DECRYPTOR_SCRIPT: String = """#!/usr/bin/env python3
-# Standalone PC decryptor for RevBackup RVB2 (v3 Argon2id / v2 PBKDF2) and legacy VDB2 files.
+# Standalone PC decryptor for RevBackup RVB2 (v3/v4 Argon2id / v2 PBKDF2) files.
 # Requires: pip install cryptography argon2-cffi
 # Usage:    python3 revbackup_decrypt.py <input.rvb2> <output_file> [--passphrase PASS]
 import argparse
@@ -108,7 +108,7 @@ def decrypt_file(in_path: str, out_path: str, passphrase: str) -> None:
     pwd = passphrase.encode("utf-8")
     with open(in_path, "rb") as fin:
         magic = fin.read(4)
-        if magic not in (b"RVB2", b"VDB2"):
+        if magic != b"RVB2":
             raise SystemExit(f"Unsupported magic header: {magic!r}")
         ver_role = fin.read(2)
         if len(ver_role) < 2:
@@ -152,8 +152,8 @@ def decrypt_file(in_path: str, out_path: str, passphrase: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Decrypt RevBackup RVB2/VDB2 containers on PC")
-    parser.add_argument("input", help="Path to .rvb2 or .vdb2 file")
+    parser = argparse.ArgumentParser(description="Decrypt RevBackup RVB2 containers on PC")
+    parser.add_argument("input", help="Path to .rvb2 file")
     parser.add_argument("output", help="Path to write decrypted output")
     parser.add_argument("--passphrase", default=None, help="Passphrase (prompts interactively if omitted)")
     args = parser.parse_args()

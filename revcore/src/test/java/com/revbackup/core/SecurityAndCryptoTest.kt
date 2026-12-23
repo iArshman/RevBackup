@@ -14,13 +14,6 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 
 class SecurityAndCryptoTest {
 
@@ -118,30 +111,6 @@ class SecurityAndCryptoTest {
         val dec = tempFolder.newFile("role.dec")
         RevVaultCrypto.encryptFile(plain, enc, "pass", role = RevVaultCrypto.ROLE_CONFIG)
         RevVaultCrypto.decryptFile(enc, dec, "pass", expectedRole = RevVaultCrypto.ROLE_ARCHIVE)
-    }
-
-    @Test
-    fun chunkedAeadDecryptsLegacyV1Archive() {
-        val legacy = tempFolder.newFile("legacy.vdbenc")
-        val dec = tempFolder.newFile("legacy.dec")
-        val msg = "legacy v1 backup payload".toByteArray(Charsets.UTF_8)
-        val random = SecureRandom()
-        val salt = ByteArray(16).also { random.nextBytes(it) }
-        val iv = ByteArray(12).also { random.nextBytes(it) }
-        val keySpec = PBEKeySpec("legacy-pass".toCharArray(), salt, RevVaultCrypto.LEGACY_PBKDF2_ITERATIONS, 256)
-        val key = SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(keySpec).encoded, "AES")
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
-        val ct = cipher.doFinal(msg)
-        FileOutputStream(legacy).use { fos ->
-            fos.write("VDB1".toByteArray(Charsets.US_ASCII))
-            fos.write(salt)
-            fos.write(iv)
-            fos.write(ct)
-        }
-
-        RevVaultCrypto.decryptFile(legacy, dec, "legacy-pass")
-        assertArrayEquals(msg, dec.readBytes())
     }
 
     @Test(expected = IllegalStateException::class)

@@ -58,25 +58,6 @@ class RevCoreEngineTest {
     }
 
     @Test
-    fun revVaultCryptoReadsLegacyVdb2Format() {
-        val src = tempFolder.newFile("legacy.bin")
-        val enc = File(tempFolder.root, "legacy.vdb2")
-        val dec = File(tempFolder.root, "legacy_dec.bin")
-        val payload = "hello-revcore-migration".toByteArray()
-        src.writeBytes(payload)
-
-        RevVaultCrypto.encryptFile(
-            inputFile = src,
-            outputFile = enc,
-            passphrase = "legacy-pass",
-            magic = RevVaultCrypto.LEGACY_MAGIC_VDB2,
-            chunkSize = 8 * 1024
-        )
-        RevVaultCrypto.decryptFile(enc, dec, "legacy-pass")
-        assertArrayEquals(payload, dec.readBytes())
-    }
-
-    @Test
     fun revArchiveEnginePacksAndUnpacksLongPathsSymlinksAndEncryption() {
         val srcRoot = tempFolder.newFolder("app_data")
         val deepDir = File(

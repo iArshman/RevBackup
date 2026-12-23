@@ -24,12 +24,12 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 
 /**
- * RevBackup Chunked Authenticated Encryption Engine (RVB2 v3 Argon2id / v2 PBKDF2 & legacy VDB2/VDB1).
+ * RevBackup Chunked Authenticated Encryption Engine (RVB2 v3/v4 Argon2id / v2 PBKDF2).
  *
  * Supports true zero-plaintext-temp-file streaming via [openEncryptingStream] and
  * [openDecryptingStream]: TAR -> Zstd -> Chunked AES-256-GCM directly to disk and back.
  *
- * RVB2 / VDB2 binary container format:
+ * RVB2 binary container format:
  *   Version 3 (Argon2id + AES-256-GCM):
  *     [0..3]   4B  magic: "RVB2"
  *     [4]      1B  format version: 3
@@ -40,7 +40,7 @@ import javax.crypto.spec.PBEKeySpec
  *     [18..33] 16B random salt
  *     [34..41] 8B  random nonce prefix
  *   Version 2 (PBKDF2-HMAC-SHA256 + AES-256-GCM):
- *     [0..3]   4B  magic: "RVB2" or legacy "VDB2"
+ *     [0..3]   4B  magic: "RVB2"
  *     [4]      1B  format version: 2
  *     [5]      1B  role
  *     [6..9]   4B  PBKDF2 iterations (default 600,000)
@@ -56,9 +56,6 @@ import javax.crypto.spec.PBEKeySpec
  */
 object RevVaultCrypto {
     val MAGIC_RVB2: ByteArray = byteArrayOf('R'.code.toByte(), 'V'.code.toByte(), 'B'.code.toByte(), '2'.code.toByte())
-    val LEGACY_MAGIC_VDB2: ByteArray = byteArrayOf('V'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), '2'.code.toByte())
-    private val MAGIC_VDB2 = LEGACY_MAGIC_VDB2
-    private val MAGIC_VDB1 = byteArrayOf('V'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), '1'.code.toByte())
 
     private const val FORMAT_VERSION_2: Byte = 2
     private const val FORMAT_VERSION_3: Byte = 3
@@ -74,7 +71,6 @@ object RevVaultCrypto {
     const val DEFAULT_CHUNK_SIZE = 256 * 1024
     const val LARGE_CHUNK_SIZE = 1024 * 1024
     const val DEFAULT_PBKDF2_ITERATIONS = 600_000
-    const val LEGACY_PBKDF2_ITERATIONS = 120_000
     const val DEFAULT_ARGON2_MEMORY_KIB = Argon2id.DEFAULT_MEMORY_KIB
     const val DEFAULT_ARGON2_ITERATIONS = Argon2id.DEFAULT_ITERATIONS
     const val DEFAULT_ARGON2_PARALLELISM = Argon2id.DEFAULT_PARALLELISM
@@ -289,14 +285,12 @@ object RevVaultCrypto {
         FileInputStream(file).use { input ->
             if (input.read(magic) < 4) return false
         }
-        return magic.contentEquals(MAGIC_RVB2) ||
-            magic.contentEquals(MAGIC_VDB2) ||
-            magic.contentEquals(MAGIC_VDB1)
+        return magic.contentEquals(MAGIC_RVB2)
     }
 
     /**
      * Opens a streaming RVB2 chunked AES-256-GCM OutputStream over [rawOut].
-     * Uses RFC 9106 Argon2id (FORMAT_VERSION_3) when [argon2idDeriver] is active and [magic] is RVB2,
+     * Uses RFC 9106 Argon2id (FORMAT_VERSION_3) when [argon2idDeriver] is active,
      * falling back cleanly to PBKDF2-HMAC-SHA256 600k (FORMAT_VERSION_2) otherwise.
      */
     fun openEncryptingStream(
@@ -305,16 +299,15 @@ object RevVaultCrypto {
         role: Byte = ROLE_APP_ARCHIVE,
         chunkSize: Int = DEFAULT_CHUNK_SIZE,
         iterations: Int = DEFAULT_PBKDF2_ITERATIONS,
-        magic: ByteArray = MAGIC_RVB2,
         useSessionSubkey: Boolean = false
     ): EncryptingOutputStream {
         require(passphrase.isNotEmpty()) { "ERR_CRYPTO: Passphrase cannot be empty" }
         require(chunkSize in MIN_CHUNK_SIZE..(4 * 1024 * 1024)) { "ERR_CRYPTO: Invalid chunk size $chunkSize" }
-        require(magic.size == 4) { "ERR_CRYPTO: Magic must be 4 bytes" }
+        val magic = MAGIC_RVB2
         val noncePrefix = ByteArray(NONCE_PREFIX_LEN).also { secureRandom.nextBytes(it) }
         val dataOut = DataOutputStream(BufferedOutputStream(rawOut, chunkSize))
 
-        val deriver = if (magic.contentEquals(MAGIC_RVB2)) argon2idDeriver else null
+        val deriver = argon2idDeriver
         return if (deriver != null && useSessionSubkey) {
             val (masterSalt, masterKey) = getOrCreateSessionWriteMaster(passphrase, deriver)
             val subKeyBytes = try {
@@ -528,7 +521,7 @@ object RevVaultCrypto {
     }
 
     /**
-     * Opens a streaming decrypting InputStream for RVB2 (v2/v3), legacy VDB2 (v2), or legacy VDB1 containers.
+     * Opens a streaming decrypting InputStream for RVB2 (v2/v3/v4) containers.
      * Verifies GCM authentication tags chunk-by-chunk; throws [AEADBadTagException] on wrong password or tamper.
      */
     fun openDecryptingStream(
@@ -550,7 +543,7 @@ object RevVaultCrypto {
             val magic = ByteArray(4)
             dataIn.readFully(magic)
             val stream: InputStream = when {
-                magic.contentEquals(MAGIC_RVB2) || magic.contentEquals(MAGIC_VDB2) -> {
+                magic.contentEquals(MAGIC_RVB2) -> {
                     val version = dataIn.readByte()
                     when (version) {
                         FORMAT_VERSION_3, FORMAT_VERSION_4 -> {
@@ -625,21 +618,6 @@ object RevVaultCrypto {
                         else -> throw IllegalArgumentException("ERR_CRYPTO: Unsupported container version $version")
                     }
                 }
-                magic.contentEquals(MAGIC_VDB1) -> {
-                    val salt = ByteArray(SALT_LEN).also { dataIn.readFully(it) }
-                    val iv = ByteArray(GCM_IV_LEN).also { dataIn.readFully(it) }
-                    val ct = dataIn.readBytes()
-                    dataIn.close()
-                    val key = deriveKey(passphrase, salt, LEGACY_PBKDF2_ITERATIONS)
-                    try {
-                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-                        val plain = cipher.doFinal(ct)
-                        plain.inputStream()
-                    } finally {
-                        key.wipe()
-                    }
-                }
                 else -> throw IllegalArgumentException("ERR_CRYPTO: Unknown encrypted archive format")
             }
             handedOff = true
@@ -677,7 +655,6 @@ object RevVaultCrypto {
         role: Byte = ROLE_APP_ARCHIVE,
         chunkSize: Int = DEFAULT_CHUNK_SIZE,
         iterations: Int = DEFAULT_PBKDF2_ITERATIONS,
-        magic: ByteArray = MAGIC_RVB2,
         onProgress: (bytesDone: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ) {
         outputFile.parentFile?.mkdirs()
@@ -686,7 +663,7 @@ object RevVaultCrypto {
         var succeeded = false
         try {
             FileOutputStream(tmpFile).use { fos ->
-                val encOut = openEncryptingStream(fos, passphrase, role, chunkSize, iterations, magic)
+                val encOut = openEncryptingStream(fos, passphrase, role, chunkSize, iterations)
                 try {
                     BufferedInputStream(FileInputStream(inputFile), chunkSize).use { input ->
                         val buf = ByteArray(chunkSize)
@@ -969,7 +946,7 @@ object RevVaultCrypto {
     }
 
     /**
-     * Random-access reader over an RVB2/VDB2 chunked AEAD container.
+     * Random-access reader over an RVB2 chunked AEAD container.
      * Performs ONE KDF on open and indexes chunk offsets via O(N_chunks) header seeks
      * without decrypting skipped chunks, enabling O(1) seek-and-decrypt for single-entry extraction.
      */
@@ -1074,8 +1051,8 @@ object RevVaultCrypto {
         try {
             val magic = ByteArray(4)
             raf.readFully(magic)
-            if (!magic.contentEquals(MAGIC_RVB2) && !magic.contentEquals(MAGIC_VDB2)) {
-                throw IllegalArgumentException("ERR_CRYPTO: Random-access reader requires RVB2/VDB2 container")
+            if (!magic.contentEquals(MAGIC_RVB2)) {
+                throw IllegalArgumentException("ERR_CRYPTO: Random-access reader requires RVB2 container")
             }
             val version = raf.readByte()
             val role: Byte
