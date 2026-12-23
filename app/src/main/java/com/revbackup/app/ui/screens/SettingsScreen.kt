@@ -908,20 +908,20 @@ fun SettingsScreen(
                         value = pass,
                         onValueChange = { pass = it },
                         label = "Settings passphrase",
-                        supportingText = "Minimum 4 characters"
+                        supportingText = "Minimum 8 characters for new exports"
                     )
                     if (isExpressive) {
                         M3ExpressiveButton(
                             text = "Export current settings",
                             onClick = { onExportConfig(pass) },
-                            enabled = pass.length >= 4,
+                            enabled = pass.length >= 8,
                             size = M3ButtonSize.DEFAULT,
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
                         Button(
                             onClick = { onExportConfig(pass) },
-                            enabled = pass.length >= 4,
+                            enabled = pass.length >= 8,
                             shape = CircleShape,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -940,7 +940,7 @@ fun SettingsScreen(
                                     Text(exp.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(RevFormatters.formatBytes(exp.sizeBytes), style = MaterialTheme.typography.labelSmall, fontFamily = MonoFontFamily)
                                 }
-                                TextButton(onClick = { onImportConfig(exp.ref, pass) }, enabled = pass.length >= 4) { Text("Import") }
+                                TextButton(onClick = { onImportConfig(exp.ref, pass) }, enabled = pass.isNotBlank()) { Text("Import") }
                             }
                         }
                     }

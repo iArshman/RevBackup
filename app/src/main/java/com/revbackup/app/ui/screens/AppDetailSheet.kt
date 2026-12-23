@@ -1573,14 +1573,19 @@ fun AppDetailScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (passStatus.appSet) {
-                            "A dedicated password is saved for ${app.label}. Enter a new one to replace it, or clear it."
+                            "A dedicated password is saved for ${app.label}. Enter a new password (at least 8 characters) to replace it, or clear it. If you lose this password, backups encrypted with it cannot be decrypted or restored."
                         } else {
-                            "Save a dedicated password used automatically when backing up or restoring ${app.label}."
+                            "Save a dedicated password (at least 8 characters) used automatically when backing up or restoring ${app.label}. If you lose this password, those backups cannot be decrypted or restored."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    SecretTextField(value = newPass, onValueChange = { newPass = it }, label = "App Default Password")
+                    SecretTextField(
+                        value = newPass,
+                        onValueChange = { newPass = it },
+                        label = "App Default Password",
+                        supportingText = if (newPass.isNotEmpty() && newPass.length < 8) "Minimum 8 characters" else null
+                    )
                 }
             },
             confirmButton = {
@@ -1592,7 +1597,7 @@ fun AppDetailScreen(
                         }) { Text("Clear", color = vault.danger) }
                     }
                     Button(
-                        enabled = newPass.isNotBlank(),
+                        enabled = newPass.length >= 8,
                         onClick = {
                             onSetAppPassphrase(app.packageName, newPass)
                             showAppPassphraseDialog = false

@@ -217,7 +217,7 @@ fun EncryptionKeyringScreen(
     if (showActivePassDialog) {
         var pass1 by remember { mutableStateOf("") }
         var pass2 by remember { mutableStateOf("") }
-        val valid = pass1.length >= 4 && pass1 == pass2
+        val valid = pass1.length >= 8 && pass1 == pass2
         AlertDialog(
             onDismissRequest = { showActivePassDialog = false },
             title = { Text(if (globalPassSet) "Change active password" else "New password") },
@@ -225,9 +225,9 @@ fun EncryptionKeyringScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (globalPassSet) {
-                            "Your previous active password will automatically move to Old passwords so older backups continue restoring seamlessly."
+                            "Enter a new password (at least 8 characters). Your previous active password will automatically move to Old passwords so older backups continue restoring seamlessly. If you lose your password, backups encrypted with it cannot be decrypted or restored."
                         } else {
-                            "Enter a password (at least 4 characters). Remember it carefully — you will need it to restore backups on a new phone."
+                            "Enter a password (at least 8 characters). Remember it carefully — if you lose your password, those backups cannot be decrypted or restored."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = cs.onSurfaceVariant
@@ -244,9 +244,10 @@ fun EncryptionKeyringScreen(
                         label = "Confirm password",
                         supportingText = when {
                             pass2.isNotEmpty() && pass1 != pass2 -> "Passwords do not match"
-                            pass1.isNotEmpty() && pass1.length < 4 -> "Minimum 4 characters"
+                            pass1.isNotEmpty() && pass1.length < 8 -> "Minimum 8 characters"
                             else -> null
-                        }
+                        },
+                        modifier = Modifier.testTag("keyring_global_pass_confirm_input")
                     )
                 }
             },
@@ -279,7 +280,7 @@ fun EncryptionKeyringScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter an older backup password so RevBackup can unlock legacy backups automatically.",
+                        text = "Enter an older backup password so RevBackup can unlock older backups automatically.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = cs.onSurfaceVariant
                     )

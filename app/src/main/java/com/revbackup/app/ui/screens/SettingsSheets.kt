@@ -529,7 +529,7 @@ fun EncryptionSettingsScreen(
             item {
                 StrategyRadioCard(
                     title = "Standard",
-                    description = "All backups (App data, Messages, Call logs, and Folders) are encrypted automatically with Argon2id + AES-256-GCM using RevBackup's portable standard key, so backups remain restorable after a factory reset or on a new phone.",
+                    description = "All backups (App data, Messages, Call logs, and Folders) are encrypted automatically with Argon2id + AES-256-GCM using RevBackup's portable standard key, so backups remain restorable after a factory reset or on a new phone.\n\nThe Standard key is common to all users, not unique — use Advanced for a private password.",
                     selected = !isAdvanced,
                     onClick = {
                         onUpdateConfig {
@@ -546,7 +546,7 @@ fun EncryptionSettingsScreen(
             item {
                 StrategyRadioCard(
                     title = "Advanced",
-                    description = "Encrypt backups using your own custom user password. You will need your password to decrypt and restore backups after a factory reset or on another device.",
+                    description = "Encrypt backups using your own custom user password. You will need your password to decrypt and restore backups after a factory reset or on another device. If you lose your password, those backups cannot be decrypted or restored.",
                     selected = isAdvanced,
                     onClick = {
                         if (globalPassSet) {
