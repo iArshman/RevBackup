@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /**
  * Exact SBA1 / SBA2 container format constants, presets, and enums
- * derived from the real Swift Backup v5.1.1 sample (`gg.altare.verify.dat`).
+ * binary container wire specification (SBA1 v2).
  *
  * All multi-byte integers across SBA1, SAE1, SAI1, and SAF1 are BIG-ENDIAN.
  */
@@ -88,7 +88,7 @@ object SbaContainerFormat {
     const val DOMAIN_INDEX_MAC = "SBA2-index-mac-key-v1"
     const val DOMAIN_INDEX_META_MAC = "SBA2-index-metadata-mac-v1"
 
-    // Exact part code names per Swift Backup v5.1.1 sample (`<pkg>.<part>`)
+    // Part code names (`<pkg>.<part>`)
     const val PART_APP = "app"
     const val PART_SPLITS = "splits"
     const val PART_LIBS = "libs"
@@ -101,7 +101,7 @@ object SbaContainerFormat {
     const val DAT_ENTRY_CE = "data"
     const val DAT_ENTRY_DE = "data_de"
 
-    const val KIND_APP_DATA = "swiftbackup.app-data"
+    const val KIND_APP_DATA = "revbackup.app-data"
     const val DEFAULT_APP_ID = "revbackup"
 
     val VALID_PRIMARY_PARTS = setOf(PART_APP, PART_DAT, PART_EXTDAT, PART_EXP, PART_MED)

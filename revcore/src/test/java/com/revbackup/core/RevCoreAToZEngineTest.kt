@@ -47,12 +47,12 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Comprehensive A-to-Z core engine audit & Swift Backup v5.1.1 parity verification suite.
+ * Comprehensive A-to-Z core engine audit & verification suite.
  * Exercises all 10 :revcore subsystems including the micro-bugs uncovered during full code review.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class RevCoreAToZSwiftParityTest {
+class RevCoreAToZEngineTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
@@ -69,7 +69,7 @@ class RevCoreAToZSwiftParityTest {
     }
 
     // -------------------------------------------------------------------------
-    // 1. SSAID Update AND Fresh-Install Insert (Swift SsaidHelper parity)
+    // 1. SSAID Update AND Fresh-Install Insert
     // -------------------------------------------------------------------------
     @Test
     fun ssaidPatchUpdatesExistingAndInsertsFreshlyInstalledAppEntry() {
@@ -323,10 +323,10 @@ class RevCoreAToZSwiftParityTest {
     }
 
     // -------------------------------------------------------------------------
-    // 6. Crypto, Keyring, Store, Cloud Orphans, FGS Quota & Swift Importer
+    // 6. Crypto, Keyring, Store, Cloud Orphans, FGS Quota & Importer
     // -------------------------------------------------------------------------
     @Test
-    fun keyringStoreCloudOrphansFgsQuotaAndSwiftImporterVerifyCleanly() = runBlocking {
+    fun keyringStoreCloudOrphansFgsQuotaAndImporterVerifyCleanly() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = newStore()
 

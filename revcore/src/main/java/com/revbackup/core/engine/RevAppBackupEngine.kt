@@ -616,7 +616,7 @@ class RevAppBackupEngine(
                 }
             }
 
-            // Phase 2 (Swift parity): no post-write read-back SHA-256 verification;
+            // Phase 2: no post-write read-back SHA-256 verification;
             // checksums were computed inline during write via DigestOutputStream.
 
             val nowMs = System.currentTimeMillis()
@@ -908,7 +908,7 @@ class RevAppBackupEngine(
                         (backupApkSize <= 0L || installedApkSize <= 0L || backupApkSize == installedApkSize)
                     val isDowngrade = installedVc > 0L && backupVc > 0L && backupVc < installedVc
 
-                    // Swift Backup parity: skip APK install when the exact same version (+ size when known) is already installed.
+                    // Skip APK install when the exact same version (+ size when known) is already installed.
                     if (isSameVersion && !inPlaceDowngrade) {
                         val skipMsg = "Skipped APK installation: same version (v$installedVc) is already installed"
                         val apkDt = System.currentTimeMillis() - apkStart
@@ -925,7 +925,7 @@ class RevAppBackupEngine(
                                 errorMessage = skipMsg
                             )
                         )
-                    // Swift Backup parity: never downgrade system apps, and when restoring APK + Data onto a newer
+                    // Never downgrade system apps, and when restoring APK + Data onto a newer
                     // installed version with downgrade disabled, skip APK extraction/install and continue data restore.
                     } else if (isDowngrade && isInstalledSystemApp) {
                         val skipMsg = "Skipped APK installation: system apps must not be downgraded (installed v$installedVc > backup v$backupVc)"
@@ -1015,7 +1015,7 @@ class RevAppBackupEngine(
 
                         val isEncApk = encrypted || RevVaultCrypto.isEncryptedContainer(archiveFile)
 
-                        // Phase 2 fast path (Swift parity): for standard PackageInstaller sessions,
+                        // Phase 2 fast path: for standard PackageInstaller sessions,
                         // stream APKs straight from the archive into PackageInstaller.Session.openWrite
                         // with zero temp APK files and zero separate whole-file SHA pass.
                         if (silentBackend == null && !isDowngrade) {
@@ -1595,7 +1595,7 @@ class RevAppBackupEngine(
                             }
                             restoredFiles = stats.entriesProcessed
                         } else {
-                            // Phase 2 (Swift parity): direct merge-extract into targetDir using
+                            // Phase 2: direct merge-extract into targetDir using
                             // sibling temp file .<name>.root-<nanoTime> + atomic rename per file.
                             val canonicalTarget = targetDir.canonicalPath + File.separator
                             val isEncZip = encrypted || RevVaultCrypto.isEncryptedContainer(arcFile)

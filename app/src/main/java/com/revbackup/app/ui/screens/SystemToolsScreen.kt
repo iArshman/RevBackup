@@ -191,7 +191,7 @@ fun SystemToolHostScreen(
             onLoadCallLogPreviews = onLoadCallLogPreviews,
             onLoadWifiNetworks = onLoadWifiNetworks,
             isDefaultSmsApp = isDefaultSmsApp,
-            // Swift flows call (cats, passphrase, destId, portableJson, pick); the VM expects
+            // Category flows call (cats, passphrase, destId, portableJson, pick); the VM expects
             // (cats, compression, password, portableJson, pick). Adapt so the destination id is
             // never mistaken for a password.
             onStartBackup = { cats, pass, destId, portable, pick ->
@@ -991,7 +991,7 @@ private fun SpecialDataScreen(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            SwiftTonalPillButton(
+                            TonalPillButton(
                                 text = "Set default",
                                 containerColor = vault.onWarningContainer,
                                 tint = vault.warningContainer,
@@ -1450,7 +1450,7 @@ private fun SpecialDataScreen(
 
     when (focusPreset) {
         SpecialFocusPreset.MESSAGES -> {
-            SwiftMessagesFlowScreen(
+            MessagesFlowScreen(
                 categories = scopedCategories,
                 backups = scopedBackups,
                 messagePreviews = messagePreviews,
@@ -1476,7 +1476,7 @@ private fun SpecialDataScreen(
             return
         }
         SpecialFocusPreset.CONTACTS -> {
-            SwiftCallLogsFlowScreen(
+            CallLogsFlowScreen(
                 categories = scopedCategories,
                 backups = scopedBackups,
                 callLogPreviews = callLogPreviews,
@@ -1496,7 +1496,7 @@ private fun SpecialDataScreen(
             return
         }
         SpecialFocusPreset.WALLPAPERS -> {
-            SwiftWallpapersFlowScreen(
+            WallpapersFlowScreen(
                 backups = scopedBackups,
                 wallpaperPreview = wallpaperPreview,
                 isRooted = isRooted,
@@ -1512,7 +1512,7 @@ private fun SpecialDataScreen(
             return
         }
         SpecialFocusPreset.WIFI -> {
-            SwiftWifiFlowScreen(
+            WifiFlowScreen(
                 backups = scopedBackups,
                 wifiNetworks = wifiNetworks,
                 isRooted = isRooted,

@@ -1215,7 +1215,7 @@ object RevArchiveEngine {
             return uid to gid
         }
 
-        // Swift Backup parity: merge-extract writes directly into targetDir via atomic per-file temp+rename
+        // Merge-extract writes directly into targetDir via atomic per-file temp+rename
         // (no staging dir, no wipe; existing files remain untouched on error). Keep staging only for cleanRestore
         // or when a caller explicitly requests preCommitVerify (e.g. standalone whole-file SHA verification).
         val directMergeMode = !cleanRestore && preCommitVerify == null
@@ -1672,7 +1672,7 @@ object RevArchiveEngine {
                 }
             }
 
-            // Swift-parity SELinux handling:
+            // SELinux handling:
             // When we staged directly inside targetDir (and targetDir already carries a valid app_data_file
             // SELinux context with current MCS categories), the Linux kernel automatically labeled EVERY
             // extracted file & directory with the exact current app_data_file context on creation —
@@ -2020,7 +2020,7 @@ object RevArchiveEngine {
                 continue
             }
             // For app data (CE/DE), kernel SELinux inheritance handles labels on restore, so fastStat()
-            // avoids 3 xattr syscalls + ErrnoException + PAX header doubling per file (Swift Backup parity).
+            // avoids 3 xattr syscalls + ErrnoException + PAX header doubling per file.
             val st = if (src.isAppData) {
                 RevPosixFs.fastStat(child)
             } else {

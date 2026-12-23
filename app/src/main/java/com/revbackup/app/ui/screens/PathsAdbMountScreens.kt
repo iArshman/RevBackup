@@ -64,7 +64,7 @@ internal fun PathsExplorerScreen(
     onRemoveBookmark: (String) -> Unit = {},
     onBackupBookmark: (FolderBookmark, String, String) -> Unit = { _, _, _ -> }
 ) {
-    SwiftFoldersScreen(
+    FoldersScreen(
         volumes = volumes,
         currentPath = currentPath,
         parentPath = parentPath,
@@ -508,7 +508,7 @@ internal fun PathsExplorerScreen(
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
-                                SwiftTonalPillButton(
+                                TonalPillButton(
                                     text = "Back up",
                                     onClick = { pendingBookmarkBackup = bm }
                                 )
@@ -535,7 +535,7 @@ internal fun PathsExplorerScreen(
                                         icon = icon,
                                         iconTint = vault.tintPaths,
                                         trailing = {
-                                            SwiftTonalPillButton(
+                                            TonalPillButton(
                                                 text = "Add",
                                                 onClick = { onAddLocalBookmark(folderPath) }
                                             )
@@ -767,7 +767,7 @@ internal fun PathsExplorerScreen(
                                 iconTint = if (entry.isDirectory) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 position = groupPositionFor(idx, visibleEntries.size),
                                 trailing = {
-                                    SwiftTonalPillButton(
+                                    TonalPillButton(
                                         text = "Save",
                                         onClick = { showBackupPathDialog = entry.path }
                                     )
@@ -1410,7 +1410,7 @@ internal fun AdbTreeScreen(
                                     icon = Icons.Rounded.Restore,
                                     iconTint = vault.tintAdb,
                                     trailing = {
-                                        SwiftTonalPillButton(
+                                        TonalPillButton(
                                             text = "Restore",
                                             onClick = { onLoadIndex(rec.ref); pendingRestore = rec }
                                         )
@@ -1682,7 +1682,7 @@ internal fun SysMountScreen(
                             icon = Icons.Rounded.CleaningServices,
                             iconTint = MaterialTheme.colorScheme.primary,
                             trailing = {
-                                SwiftTonalPillButton(text = "Clean", onClick = { onMaintenance("sysmount-gc") })
+                                TonalPillButton(text = "Clean", onClick = { onMaintenance("sysmount-gc") })
                             }
                         )
                         SubtleRowDivider()
@@ -1692,7 +1692,7 @@ internal fun SysMountScreen(
                             icon = Icons.Rounded.Upgrade,
                             iconTint = MaterialTheme.colorScheme.secondary,
                             trailing = {
-                                SwiftTonalPillButton(text = "Migrate", onClick = { onMaintenance("sysmount-migrate") })
+                                TonalPillButton(text = "Migrate", onClick = { onMaintenance("sysmount-migrate") })
                             }
                         )
                     }

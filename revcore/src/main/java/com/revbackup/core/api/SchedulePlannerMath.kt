@@ -42,7 +42,7 @@ object SchedulePlannerMath {
     }
 
     /**
-     * Evaluates Swift Backup v5.1.1 battery requirement modes:
+     * Evaluates scheduled backup battery requirement modes:
      * - `NONE`: neither charging nor minimum battery percentage is required.
      * - `CHARGING`: requires external power (`isCharging == true`), ignores `minBattery`.
      * - `MINIMUM_PERCENT`: requires `batteryPercent >= minBattery` (clamped 10..100, default 50).

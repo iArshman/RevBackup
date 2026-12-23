@@ -293,7 +293,7 @@ internal object RevDaemonSystemOps {
             }
             RevPosixFs.atomicReplaceFile(stagedFile, file)
             RevPosixFs.restoreconRecursive(file)
-            // Post-commit verification (matching Swift SsaidHelper)
+            // Post-commit verification
             val postRead = readPackageSsaid(packageName, userId).optString("ssaid", "")
             postRead.equals(cleanHex, ignoreCase = true)
         } catch (_: Throwable) {
@@ -939,7 +939,7 @@ internal object RevDaemonSystemOps {
     }
 
     /**
-     * Swift v5.1.1 RHelper/SHelper + PostRestorePoller (`Lx49;`/`Ly59;`):
+     * Android 11+ Wi-Fi restore helper + post-restore poller:
      * Submits missing non-enterprise Wi-Fi networks and polls up to 10 times until visible.
      */
     private fun submitAndWaitWifiNetworks(networks: List<WifiNetworkEntry>): Pair<Int, Boolean> {
@@ -966,7 +966,7 @@ internal object RevDaemonSystemOps {
             }
             if (ok) added++
         }
-        // Poll up to 10 attempts (Swift Lx49; maxPolls = 10) for WifiService persistence visibility
+        // Poll up to 10 attempts (maxPolls = 10) for WifiService persistence visibility
         val wantedSsids = restorable.map { it.ssid }.toSet()
         var allVisible = false
         for (poll in 0 until 10) {
@@ -1109,7 +1109,7 @@ internal object RevDaemonSystemOps {
                     .put("code", "ERR_WIFI_EMPTY")
                     .put("message", "No Wi-Fi configurations found in backup archive")
             }
-            // Swift QHelper (Le49;): Android 10 (API 29) has no non-root batch Wi-Fi restore!
+            // Android 10 (API 29) has no non-root batch Wi-Fi restore!
             if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && parsed.size > 1) {
                 return JSONObject()
                     .put("ok", false)
@@ -1303,7 +1303,7 @@ internal object RevDaemonSystemOps {
         output.contains("currently enabled", ignoreCase = true)
 
     /**
-     * Ported from Swift Backup's batch install verifier & Auto-Backup guard (`bw.java`):
+     * Batch install verifier & Auto-Backup guard:
      * Works under BOTH Root (`uid 0`) and Shizuku (`uid 2000`).
      * Temporarily disables:
      * 1. `package_verifier_enable` (if currently `1`)
@@ -1576,7 +1576,7 @@ internal object RevDaemonSystemOps {
 
     fun readNotificationPolicyXml(userId: Int = 0): String {
         val now = System.currentTimeMillis()
-        // 1. Live Binder fast-path (Swift NotificationPolicyProxy parity): reads current in-RAM channels
+        // 1. Live Binder fast-path: reads current in-RAM channels
         val liveXml = RevDaemonBinderFastOps.getNotificationBackupPayloadFast(userId)
         if (!liveXml.isNullOrBlank()) {
             return liveXml
@@ -1630,7 +1630,7 @@ internal object RevDaemonSystemOps {
         val targetUid = RevDaemonBinderFastOps.resolvePackageUidFast(packageName, userId)
             .let { if (it > 0) it else queryPackageState(packageName, userId).optInt("uid", -1) }
 
-        // 1. Live Binder fast-path (Swift NotificationPolicyProxy.applyRestore parity):
+        // 1. Live Binder fast-path (applyRestore):
         // Updates NotificationManagerService immediately in RAM without needing a reboot or risking
         // disk edits being overwritten by system_server.
         val livePayload = com.revbackup.core.system.NotificationPolicySlicer.wrapAsNotificationPolicyPayload(

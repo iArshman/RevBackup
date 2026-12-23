@@ -13,7 +13,7 @@ import java.io.RandomAccessFile
 import kotlin.math.ceil
 
 /**
- * Real POSIX ustar / PAX / GNU tar stream codec matching the Swift Backup v5.1.1 spec.
+ * POSIX ustar / PAX / GNU tar stream codec for SBA containers.
  *
  * Writer emits:
  * - Standard 512-byte ustar headers with POSIX checksum and two trailing zero blocks.

@@ -1232,7 +1232,7 @@ class RevBackupViewModel(application: Application) : AndroidViewModel(applicatio
         _showOpProgressOverlay.value = true
     }
 
-    fun startSwiftBatchRestore(selectedParts: Set<BackupItemType>) {
+    fun startQuickBatchRestore(selectedParts: Set<BackupItemType>) {
         val cfg = _automateState.value.config
         val rooted = overview.value.isRooted
         val privileged = rooted || _shizukuStatus.value.permissionGranted
@@ -2244,7 +2244,7 @@ class RevBackupViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * 1-tap Swift-style Cloud Restore: downloads the backup from cloud, waits for the download
+     * 1-tap Cloud Restore: downloads the backup from cloud, waits for the download
      * to finish, refreshes local backups, and immediately starts restoring that app automatically.
      */
     fun downloadAndRestoreCloudBackup(destId: String, rref: String, packageName: String) {
@@ -3358,7 +3358,7 @@ class RevBackupViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // ---- v2.7.0 Swift-Grade UX Helpers ----
+    // ---- v2.7.0 UX Helpers ----
 
     fun togglePinnedQuickAction(key: String) {
         safeLaunch {

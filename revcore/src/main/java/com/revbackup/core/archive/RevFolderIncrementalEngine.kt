@@ -358,7 +358,7 @@ object RevFolderIncrementalEngine {
         val baseRef = if (isDelta) resolvedBaseDir!!.absolutePath else outDir.absolutePath
         val parentRef = parentBackupId
 
-        // Match Swift BackupResult$NoChange: when an incremental run detects zero file/directory changes,
+        // No-change optimization: when an incremental run detects zero file/directory changes,
         // do not write a redundant empty incremental backup directory.
         if (isDelta && skipIfNoChanges && changedRelPaths.isEmpty() && deletedPaths.isEmpty() && latest != null) {
             onProgress(100, latest.name)
@@ -375,7 +375,7 @@ object RevFolderIncrementalEngine {
             )
         }
 
-        // Guarantee strictly monotonic timestamp relative to parent manifest (Swift ManifestManager parity)
+        // Guarantee strictly monotonic timestamp relative to parent manifest
         val nowMs = maxOf(System.currentTimeMillis(), (prevManifest?.createdAtMs ?: 0L) + 1L)
 
         var archiveFile: File? = null
@@ -656,7 +656,7 @@ object RevFolderIncrementalEngine {
      * files recorded in `deleted_paths`, and honouring [FolderRestoreStrategy]:
      * - [FolderRestoreStrategy.MISSING_ONLY]: preserves all files already present in [targetDir] before restore.
      * - [FolderRestoreStrategy.OVERWRITE]: overwrites backed-up files and replays chain `deleted_paths` without touching untracked extraneous files.
-     * - [FolderRestoreStrategy.CLEAN_SYNC] (Swift `FULL_RESTORE`): extracts first and removes extraneous files/directories ONLY after all steps complete without error.
+     * - [FolderRestoreStrategy.CLEAN_SYNC]: extracts first and removes extraneous files/directories ONLY after all steps complete without error.
      */
     fun restoreIncrementalChain(
         ref: String,
@@ -769,7 +769,7 @@ object RevFolderIncrementalEngine {
             }
         }
 
-        // Swift FULL_RESTORE parity: remove extraneous files/directories ONLY after all chain steps succeed
+        // Clean-sync restore: remove extraneous files/directories ONLY after all chain steps succeed
         if (cleanSyncMode && targetDir.exists()) {
             val leafIndexFile = File(leafDir, INDEX_FILE)
             if (leafIndexFile.exists()) {

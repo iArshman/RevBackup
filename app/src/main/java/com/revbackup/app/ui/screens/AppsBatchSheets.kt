@@ -42,11 +42,11 @@ import com.revbackup.core.api.RevFormatters
 import com.revbackup.core.model.*
 
 /**
- * Swift Backup v5.1.1 1:1 Action-First Batch Menu & Contextual Bottom Sheets.
+ * Action-First Batch Menu & Contextual Bottom Sheets.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwiftBatchActionsMenuSheet(
+internal fun AppsBatchActionsMenuSheet(
     hasCloudConnected: Boolean,
     isPrivileged: Boolean = false,
     onSelectMode: (AppsScreenMode) -> Unit,
@@ -205,7 +205,7 @@ private fun BatchMenuActionRow(
     }
 }
 
-private fun swiftBatchParts(
+private fun appBatchParts(
     isRooted: Boolean
 ): List<Pair<BackupItemType, String>> = if (isRooted) {
     listOf(
@@ -240,7 +240,7 @@ internal fun BatchBackupOptionsSheet(
 ) {
     val cs = MaterialTheme.colorScheme
     val isExpressive = LocalIsM3Expressive.current
-    val availableParts = remember(isRooted) { swiftBatchParts(isRooted) }
+    val availableParts = remember(isRooted) { appBatchParts(isRooted) }
     var selectedItems by remember(isRooted) {
         mutableStateOf(
             if (isRooted) setOf(BackupItemType.APK, BackupItemType.DATA)
@@ -269,7 +269,7 @@ internal fun BatchBackupOptionsSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            SwiftAppPartsGridSection(
+            AppPartsGridSection(
                 subtitle = if (estimatedSizeBytes > 0L) "$count apps · ~${RevFormatters.formatBytes(estimatedSizeBytes)}" else "$count selected",
                 availableParts = availableParts,
                 selectedItems = selectedItems,
@@ -312,7 +312,7 @@ internal fun BatchBackupOptionsSheet(
                     ) {
                         rowItems.forEach { (id, label, enabled) ->
                             val selected = destId == id
-                            SwiftSelectableOptionPill(
+                            SelectableOptionPill(
                                 label = label,
                                 selected = selected,
                                 enabled = enabled,
@@ -366,7 +366,7 @@ internal fun BatchBackupOptionsSheet(
                     size = M3ButtonSize.MEDIUM,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("swift_batch_backup_confirm")
+                        .testTag("batch_backup_confirm")
                 )
             } else {
                 Button(
@@ -376,7 +376,7 @@ internal fun BatchBackupOptionsSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("swift_batch_backup_confirm")
+                        .testTag("batch_backup_confirm")
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -393,7 +393,7 @@ internal fun BatchBackupOptionsSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwiftBatchRestoreOptionsSheet(
+internal fun AppsBatchRestoreOptionsSheet(
     count: Int,
     isRooted: Boolean,
     isPrivileged: Boolean = isRooted,
@@ -402,7 +402,7 @@ internal fun SwiftBatchRestoreOptionsSheet(
 ) {
     val cs = MaterialTheme.colorScheme
     val isExpressive = LocalIsM3Expressive.current
-    val availableParts = remember(isRooted) { swiftBatchParts(isRooted) }
+    val availableParts = remember(isRooted) { appBatchParts(isRooted) }
     var selectedItems by remember(isRooted) {
         mutableStateOf(
             if (isRooted) setOf(BackupItemType.APK, BackupItemType.DATA)
@@ -425,7 +425,7 @@ internal fun SwiftBatchRestoreOptionsSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            SwiftAppPartsGridSection(
+            AppPartsGridSection(
                 subtitle = "$count app${if (count == 1) "" else "s"} selected",
                 availableParts = availableParts,
                 selectedItems = selectedItems,
@@ -454,7 +454,7 @@ internal fun SwiftBatchRestoreOptionsSheet(
                     size = M3ButtonSize.MEDIUM,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("swift_batch_restore_confirm")
+                        .testTag("batch_restore_confirm")
                 )
             } else {
                 Button(
@@ -464,7 +464,7 @@ internal fun SwiftBatchRestoreOptionsSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("swift_batch_restore_confirm")
+                        .testTag("batch_restore_confirm")
                 ) {
                     Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -480,7 +480,7 @@ internal fun SwiftBatchRestoreOptionsSheet(
 }
 
 @Composable
-private fun SwiftAppPartsGridSection(
+private fun AppPartsGridSection(
     subtitle: String,
     availableParts: List<Pair<BackupItemType, String>>,
     selectedItems: Set<BackupItemType>,
@@ -543,7 +543,7 @@ private fun SwiftAppPartsGridSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     pair.forEach { (part, label) ->
-                        SwiftSelectableOptionPill(
+                        SelectableOptionPill(
                             label = label,
                             selected = selectedItems.contains(part),
                             enabled = true,
@@ -560,7 +560,7 @@ private fun SwiftAppPartsGridSection(
 }
 
 @Composable
-private fun SwiftSelectableOptionPill(
+private fun SelectableOptionPill(
     label: String,
     selected: Boolean,
     enabled: Boolean,
@@ -674,7 +674,7 @@ private fun SwiftSelectableOptionPill(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwiftDeleteLocalBackupSheet(
+internal fun DeleteLocalBackupSheet(
     selectedAppsCount: Int,
     onConfirmDelete: (keepLatest: Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -752,7 +752,7 @@ internal fun SwiftDeleteLocalBackupSheet(
                     contentColor = cs.onError,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("swift_delete_local_backup_confirm")
+                        .testTag("delete_local_backup_confirm")
                 )
             } else {
                 Button(
@@ -765,7 +765,7 @@ internal fun SwiftDeleteLocalBackupSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("swift_delete_local_backup_confirm")
+                        .testTag("delete_local_backup_confirm")
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -782,7 +782,7 @@ internal fun SwiftDeleteLocalBackupSheet(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun SwiftSetAppLabelsSheet(
+internal fun SetAppLabelsSheet(
     selectedPackages: Set<String>,
     appTags: Map<String, List<String>>,
     customLabels: List<CustomAppLabel>,
@@ -949,7 +949,7 @@ internal fun SwiftSetAppLabelsSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwiftEnableDisableAppsSheet(
+internal fun EnableDisableAppsSheet(
     selectedCount: Int,
     onSetEnabled: (Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -1002,7 +1002,7 @@ internal fun SwiftEnableDisableAppsSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwiftUninstallUserAppsSheet(
+internal fun UninstallUserAppsSheet(
     selectedCount: Int,
     onConfirmUninstall: () -> Unit,
     onDismiss: () -> Unit
@@ -1073,7 +1073,7 @@ internal fun SwiftUninstallUserAppsSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwiftExportAppsListSheet(
+internal fun ExportAppsListSheet(
     selectedCount: Int,
     onExportFormat: (String) -> Unit,
     onDismiss: () -> Unit

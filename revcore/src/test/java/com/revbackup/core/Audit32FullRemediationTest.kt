@@ -31,7 +31,7 @@ import java.io.File
 
 /**
  * End-to-end regression suite verifying Batches A, B, C, and D of the 32-item
- * RevBackup vs Swift Backup v5.1.1 vs VD-Backup audit remediation.
+ * RevBackup core audit remediation test suite.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])

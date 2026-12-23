@@ -19,7 +19,7 @@ import com.revbackup.core.installer.LocalPackageInstaller
 import java.io.File
 
 /**
- * Swift-style Backup Health Scanner:
+ * Backup Health Scanner:
  * Performs a 1-tap diagnostic across permissions, battery optimization, access mode,
  * unbacked/outdated user apps, archive integrity, and cloud readiness.
  */

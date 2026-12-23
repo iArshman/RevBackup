@@ -609,7 +609,7 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
             }
         }
 
-        // Swift parity: for APP backups, never delete the sole remaining backup that contains an APK part
+        // For APP backups, never delete the sole remaining backup that contains an APK part
         if (kind == BackupKind.APP) {
             val keptHasApk = all.any { it.ref in keptRefs && hasApkPart(it) }
             if (!keptHasApk) {

@@ -142,7 +142,7 @@ fun AppsScreen(
     onQuickSelectPackage: (String) -> Unit = {},
     onExitBatchModeToLocal: () -> Unit = {},
     onDeselectAll: () -> Unit = {},
-    onStartSwiftBatchRestore: (Set<BackupItemType>) -> Unit = {},
+    onStartQuickBatchRestore: (Set<BackupItemType>) -> Unit = {},
     onBatchDeleteLocalBackups: (Boolean) -> Unit = {},
     onBatchUpdateAppLabels: (BatchLabelUpdateMode, List<String>) -> Unit = { _, _ -> },
     onBatchSetAppsEnabled: (Boolean) -> Unit = {},
@@ -317,7 +317,7 @@ fun AppsScreen(
             val cs = MaterialTheme.colorScheme
             val isExpressive = LocalIsM3Expressive.current
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top Bar (Swift 1:1 when Swift theme; clean borderless M3E tonal header otherwise)
+                // Top Bar (Emerald theme compact bar; clean borderless M3E tonal header otherwise)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -531,7 +531,7 @@ fun AppsScreen(
                         }
                     }
 
-                    // Expandable Search Pill (M3E 52dp CircleShape contained bar vs Swift 48dp rounded)
+                    // Expandable Search Pill (M3E 52dp CircleShape contained bar vs Emerald 48dp rounded)
                     AnimatedVisibility(visible = state.searchBarOpen || state.searchQuery.isNotEmpty()) {
                         Surface(
                             modifier = Modifier
@@ -707,7 +707,7 @@ fun AppsScreen(
                                     itemsIndexed(
                                         items = filtered,
                                         key = { _, it -> "${it.userId}:${it.packageName}" },
-                                        contentType = { _, _ -> "swift_app_row" }
+                                        contentType = { _, _ -> "app_row" }
                                     ) { index, app ->
                                         val swipeState = rememberSwipeToDismissBoxState(
                                             confirmValueChange = { value ->
@@ -1014,7 +1014,7 @@ fun AppsScreen(
                 }
             }
 
-            // Contextual Action Dock (M3E Floating Toolbar in selection mode + spring FAB; Swift 1:1 untouched)
+            // Contextual Action Dock (M3E Floating Toolbar in selection mode + spring FAB)
             val csDock = MaterialTheme.colorScheme
             Box(
                 modifier = Modifier
@@ -1146,9 +1146,9 @@ fun AppsScreen(
         }
     }
 
-    // Swift 1:1 Combined Sort + Filter Bottom Sheet
+    // Combined Sort + Filter Bottom Sheet
     if (showFilterSheet) {
-        SwiftSortFilterBottomSheet(
+        AppsSortFilterBottomSheet(
             state = state,
             allTags = allTags,
             users = users,
@@ -1157,12 +1157,12 @@ fun AppsScreen(
         )
     }
 
-    // Swift 1:1 Per-App 3-Dot & Long-Press Action Sheet
+    // Per-App 3-Dot & Long-Press Action Sheet
     actionMenuApp?.let { target ->
         val tagsForTarget = appTags[target.packageName].orEmpty()
         val isFav = tagsForTarget.any { it.equals("Favorites", ignoreCase = true) }
         val iconBmp = remember(target.packageName) { getCachedAppIcon(target.packageName) }
-        SwiftAppRowActionSheet(
+        AppRowActionSheet(
             app = target,
             iconBitmap = iconBmp,
             isFavorite = isFav,
@@ -1178,9 +1178,9 @@ fun AppsScreen(
         )
     }
 
-    // Swift Action-First Batch Menu & Contextual Bottom Sheets
+    // Action-First Batch Menu & Contextual Bottom Sheets
     if (showBatchActionsMenu) {
-        SwiftBatchActionsMenuSheet(
+        AppsBatchActionsMenuSheet(
             hasCloudConnected = hasCloudConnected,
             isPrivileged = isPrivileged,
             onSelectMode = { mode ->
@@ -1214,20 +1214,20 @@ fun AppsScreen(
     }
 
     if (showBatchRestoreSheet) {
-        SwiftBatchRestoreOptionsSheet(
+        AppsBatchRestoreOptionsSheet(
             count = state.selectedPackages.size,
             isRooted = isRooted,
             isPrivileged = isPrivileged,
             onConfirm = { parts ->
                 showBatchRestoreSheet = false
-                onStartSwiftBatchRestore(parts)
+                onStartQuickBatchRestore(parts)
             },
             onDismiss = { showBatchRestoreSheet = false }
         )
     }
 
     if (showDeleteBackupSheet) {
-        SwiftDeleteLocalBackupSheet(
+        DeleteLocalBackupSheet(
             selectedAppsCount = state.selectedPackages.size,
             onConfirmDelete = { keepLatest ->
                 showDeleteBackupSheet = false
@@ -1238,7 +1238,7 @@ fun AppsScreen(
     }
 
     if (showSetLabelsSheet) {
-        SwiftSetAppLabelsSheet(
+        SetAppLabelsSheet(
             selectedPackages = state.selectedPackages,
             appTags = appTags,
             customLabels = customLabels,
@@ -1255,7 +1255,7 @@ fun AppsScreen(
     }
 
     if (showEnableDisableSheet) {
-        SwiftEnableDisableAppsSheet(
+        EnableDisableAppsSheet(
             selectedCount = state.selectedPackages.size,
             onSetEnabled = { enable ->
                 showEnableDisableSheet = false
@@ -1266,7 +1266,7 @@ fun AppsScreen(
     }
 
     if (showUninstallSheet) {
-        SwiftUninstallUserAppsSheet(
+        UninstallUserAppsSheet(
             selectedCount = state.selectedPackages.size,
             onConfirmUninstall = {
                 showUninstallSheet = false
@@ -1277,7 +1277,7 @@ fun AppsScreen(
     }
 
     if (showExportListSheet) {
-        SwiftExportAppsListSheet(
+        ExportAppsListSheet(
             selectedCount = state.selectedPackages.size,
             onExportFormat = { fmt ->
                 showExportListSheet = false

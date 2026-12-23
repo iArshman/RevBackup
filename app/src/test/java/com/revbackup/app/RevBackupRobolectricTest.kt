@@ -146,7 +146,7 @@ class RevBackupRobolectricTest {
     }
 
     @Test
-    fun `settings revlogger Logs tab renders Swift-style task logs and filters errors`() {
+    fun `settings revlogger Logs tab renders task logs and filters errors`() {
         val taskLogs = listOf(
             DiagnosticLogEntry(
                 id = 1L,

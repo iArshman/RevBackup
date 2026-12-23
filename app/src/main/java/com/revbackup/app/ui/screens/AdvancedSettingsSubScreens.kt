@@ -32,7 +32,7 @@ import com.revbackup.app.ui.theme.LocalVaultColors
 import com.revbackup.core.model.*
 
 /**
- * Unified "Set user password" screen matched 1:1 to Swift Backup v5.1.1 (Screenshot 8):
+ * Unified "Set user password" screen:
  * - Active password section (`No active password` / `Active password configured` + `New password` / `Remove`)
  * - Old passwords section (`Old passwords will be used to decrypt older backups...` + list + `Add old password`)
  */
@@ -74,7 +74,7 @@ fun EncryptionKeyringScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = navBottom + 28.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            // 1. Active password section (Swift Screenshot 8)
+            // 1. Active password section
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -128,7 +128,7 @@ fun EncryptionKeyringScreen(
                 HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
             }
 
-            // 2. Old passwords section (Swift Screenshot 8)
+            // 2. Old passwords section
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
@@ -324,7 +324,7 @@ fun EncryptionKeyringScreen(
 }
 
 /**
- * Multiple backups strategy screen (matches Swift Backup 18-59-06 / 18-59-08 / 18-59-10).
+ * Multiple backups strategy screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -659,7 +659,7 @@ private data class SpecialDataRestoreItem(
 )
 
 /**
- * Restore special data screen (matches Swift Backup 18-59-39).
+ * Restore special data screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

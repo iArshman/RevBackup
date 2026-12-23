@@ -61,7 +61,7 @@ fun StorageLocationScreen(
     var selectedPath by remember(normalizedCurrent) { mutableStateOf(normalizedCurrent) }
     var showCustomDialog by remember { mutableStateOf(false) }
 
-    // Public internal storage (like Swift), never the app-private data dir.
+    // Public internal storage, never the app-private data dir.
     val internalBase = runCatching { android.os.Environment.getExternalStorageDirectory().absolutePath }
         .getOrNull()?.takeIf { it.isNotBlank() } ?: "/storage/emulated/0"
     val internalTarget = "$internalBase/RevBackup"
@@ -173,7 +173,7 @@ fun StorageLocationScreen(
                     }
                 }
 
-                // Swift-style Active Folder Summary Card
+                // Active Folder Summary Card
                 item {
                     VaultCard(
                         containerColor = cs.surfaceContainer,
@@ -878,7 +878,7 @@ fun ActivityLogScreen(
                     thickness = 0.5.dp,
                     color = cs.outlineVariant.copy(alpha = 0.45f)
                 )
-                SwiftTaskLogList(
+                TaskLogList(
                     entries = displayedTaskLogs,
                     modifier = Modifier
                         .weight(1f)

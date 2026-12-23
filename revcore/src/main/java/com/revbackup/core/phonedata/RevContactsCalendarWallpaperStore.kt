@@ -1060,7 +1060,7 @@ class RevContactsCalendarWallpaperStore(private val context: Context) {
             }
         }
 
-        // Swift SystemWallsHelper (Lb78;) parity: if static system wallpaper is unavailable
+        // Fallback: if static system wallpaper is unavailable
         // (e.g. live wallpaper active or unprivileged Android 13+), fall back to non-live drawable or built-in system wallpaper.
         if (!savedHome && safeUserId == 0) {
             val fallbackDrawable = if (!isLiveWallpaper) {

@@ -18,7 +18,7 @@ import java.io.RandomAccessFile
 import kotlin.random.Random
 
 /**
- * Conformance inspector derived from the REAL Swift Backup v5.1.1 sample (`gg.altare.verify`):
+ * Conformance inspector for SBA1 v2 container part files and raw APK backups:
  * - All multi-byte fields are BIG-ENDIAN.
  * - `<pkg>.app` is a RAW APK (`PK\x03\x04`).
  * - `<pkg>.dat` is a 144B `SBA1` v2 header (16B keyCheck), 24B `SAE1` + inline UTF-8 entry name,
@@ -27,7 +27,7 @@ import kotlin.random.Random
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class SwiftSampleConformanceTest {
+class SbaSampleConformanceTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
@@ -52,7 +52,7 @@ class SwiftSampleConformanceTest {
         val decryptNote: String = ""
     ) {
         fun format(): String = buildString {
-            appendLine("=== Swift v5.1.1 Conformance: $fileName ($fileSize bytes, $kind) ===")
+            appendLine("=== SBA1 v2 Conformance: $fileName ($fileSize bytes, $kind) ===")
             if (fieldTable.isNotEmpty()) append(fieldTable)
             if (decryptNote.isNotEmpty()) appendLine(decryptNote)
             if (diffs.isEmpty()) {
@@ -294,7 +294,7 @@ class SwiftSampleConformanceTest {
             // 4. Optional decryption if passphrase provided
             if (isEncrypted) {
                 if (passphrase.isNullOrEmpty()) {
-                    decryptNote = "DECRYPTION: SKIPPED (no -Dswift.sample.passphrase / SWIFT_SAMPLE_PASSPHRASE provided)"
+                    decryptNote = "DECRYPTION: SKIPPED (no -Dsba.sample.passphrase / SBA_SAMPLE_PASSPHRASE provided)"
                 } else {
                     try {
                         val contents = SbaContainerReader.readAll(file, passphrase)
@@ -318,42 +318,42 @@ class SwiftSampleConformanceTest {
 
     private fun locateSamplesDir(): File? {
         val moduleRoot = generateSequence(File(".").canonicalFile) { it.parentFile }
-            .firstOrNull { File(it, "revcore/src/test/resources/swift_samples").isDirectory }
-            ?: File(".").canonicalFile.let { if (File(it, "src/test/resources/swift_samples").isDirectory) it.parentFile else it }
+            .firstOrNull { File(it, "revcore/src/test/resources/sba_samples").isDirectory }
+            ?: File(".").canonicalFile.let { if (File(it, "src/test/resources/sba_samples").isDirectory) it.parentFile else it }
         return listOf(
-            File(moduleRoot, "revcore/src/test/resources/swift_samples"),
-            File(moduleRoot, "src/test/resources/swift_samples")
+            File(moduleRoot, "revcore/src/test/resources/sba_samples"),
+            File(moduleRoot, "src/test/resources/sba_samples")
         ).firstOrNull { it.isDirectory }
     }
 
     @Test
-    fun realSwiftSampleConformance() {
+    fun sampleFilesConformance() {
         val samplesDir = locateSamplesDir()
         val samples = samplesDir?.listFiles()
             ?.filter { it.isFile && !it.name.startsWith(".") && it.name != "README.txt" }
             ?.sortedBy { it.name }
             .orEmpty()
         Assume.assumeTrue(
-            "SKIPPED: No real Swift Backup v5.1.1 sample files found under revcore/src/test/resources/swift_samples/.",
+            "SKIPPED: No local SBA1 v2 sample files found under revcore/src/test/resources/sba_samples/.",
             samples.isNotEmpty()
         )
 
-        val pass = System.getProperty("swift.sample.passphrase")
+        val pass = System.getProperty("sba.sample.passphrase")
             ?.ifBlank { null }
-            ?: System.getenv("SWIFT_SAMPLE_PASSPHRASE")?.ifBlank { null }
+            ?: System.getenv("SBA_SAMPLE_PASSPHRASE")?.ifBlank { null }
         val reports = samples.map { inspectPartFile(it, pass) }
         val combined = reports.joinToString("\n") { it.format() }
         println(combined)
         val totalDiffs = reports.sumOf { it.diffs.size }
-        assertTrue("Swift Backup v5.1.1 sample conformance mismatches found:\n$combined", totalDiffs == 0)
+        assertTrue("SBA1 v2 sample conformance mismatches found:\n$combined", totalDiffs == 0)
     }
 
     @Test
-    fun realSwiftPasswordSampleStructuralConformance() {
+    fun passwordSampleStructuralConformance() {
         val samplesDir = locateSamplesDir()
         val pwSample = samplesDir?.let { File(it, "gg.altare.verify.pw.dat") }
         Assume.assumeTrue(
-            "SKIPPED: gg.altare.verify.pw.dat not found under swift_samples/",
+            "SKIPPED: gg.altare.verify.pw.dat not found under sba_samples/",
             pwSample != null && pwSample.isFile
         )
         val file = pwSample!!
@@ -481,8 +481,8 @@ class SwiftSampleConformanceTest {
         val cases = listOf(
             Triple("plain", 0, null),
             Triple("zstd", 1, null),
-            Triple("aegis", 1, "swift-conformance-pass"),
-            Triple("aegis_multichunk_raw", 0, "swift-conformance-pass")
+            Triple("aegis", 1, "sba-conformance-pass"),
+            Triple("aegis_multichunk_raw", 0, "sba-conformance-pass")
         )
         for ((label, zstdLevel, pass) in cases) {
             val deData = if (label == "aegis_multichunk_raw") multiChunkTar else emptyTar

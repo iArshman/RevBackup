@@ -19,7 +19,7 @@ object Argon2id {
     const val BLOCK_SIZE_LONGS = 128 // 1024 bytes = 128 * 8-byte longs
     const val SYNC_POINTS = 4
 
-    const val DEFAULT_MEMORY_KIB = 16 * 1024 // 16 MiB — RFC 9106 / Swift Backup v5.1.1 parity
+    const val DEFAULT_MEMORY_KIB = 16 * 1024 // 16 MiB — RFC 9106 default
     const val DEFAULT_ITERATIONS = 3
     const val DEFAULT_PARALLELISM = 1
 

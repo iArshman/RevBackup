@@ -95,7 +95,7 @@ class RevPhoneDataEngine(
     }.getOrDefault(false)
 
     /**
-     * Swift Backup v5.1.1 (`Luw6;` + `Lng7;.b()`) parity:
+     * Privileged SMS/MMS/CallLog restricted-settings helper:
      * Restricted/encrypted RCS messages in TelephonyProvider are gated by `android:read_restricted_messages`
      * starting on Android 17+ (`SDK_INT >= 37`), readable only via Default SMS role or Root/Shizuku AppOp.
      */
@@ -247,7 +247,7 @@ class RevPhoneDataEngine(
     }
 
     /**
-     * Enforces Swift-parity per-category max-backups retention (`messagesMaxBackups`, `callLogsMaxBackups`)
+     * Enforces per-category max-backups retention (`messagesMaxBackups`, `callLogsMaxBackups`)
      * strictly on single-category message / call-log backups without touching multi-category bundles or locked/pinned backups.
      */
     suspend fun applyPhoneDataRetention(

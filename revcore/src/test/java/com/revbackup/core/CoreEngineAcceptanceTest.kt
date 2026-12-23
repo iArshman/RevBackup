@@ -36,7 +36,7 @@ import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class SwiftParityAcceptanceTest {
+class CoreEngineAcceptanceTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
@@ -104,7 +104,7 @@ class SwiftParityAcceptanceTest {
     @Test
     fun c2_appBackupApkDataPermissionsAndRestoreThroughUnifiedStore() = runBlocking {
         val store = newStore()
-        val pkg = "com.example.swiftparity"
+        val pkg = "com.example.paritytest"
 
         val apkSrc = tempFolder.newFolder("apk_src")
         File(apkSrc, "base.apk").writeBytes(ByteArray(16 * 1024) { (it and 0xFF).toByte() })
@@ -145,7 +145,7 @@ class SwiftParityAcceptanceTest {
             ref = outDir.absolutePath,
             kind = BackupKind.APP,
             scopeId = pkg,
-            title = "Swift Parity App",
+            title = "Parity Test App",
             createdAt = store.nowIso(),
             createdAtMs = System.currentTimeMillis(),
             mode = "full",

@@ -54,7 +54,7 @@ import com.revbackup.app.ui.theme.MonoFontFamily
 import com.revbackup.app.ui.theme.emphasizedTypography
 import com.revbackup.app.ui.theme.rememberPressMorphShape
 
-private fun BackupItemType.swiftShortLabel(): String = when (this) {
+private fun BackupItemType.compactShortLabel(): String = when (this) {
     BackupItemType.APK -> "APKs"
     BackupItemType.DATA -> "Data"
     BackupItemType.DATA_DE -> "Protected data"
@@ -414,7 +414,7 @@ fun AppDetailScreen(
                             }
                         }
 
-                        // Compact Swift-style Action Pills (Open / Uninstall / App info)
+                        // Compact Action Pills (Open / Uninstall / App info)
                         if (app.isInstalled) {
                             val launchIntent = remember(app.packageName) {
                                 context.packageManager.getLaunchIntentForPackage(app.packageName)
@@ -534,7 +534,7 @@ fun AppDetailScreen(
                                 )
                             }
 
-                            // Part tiles (Swift-style): APKs / Data / Ext. data / Expansion / Media, only what exists.
+                            // Part tiles: APKs / Data / Ext. data / Expansion / Media, only what exists.
                             val sb = sizeBreakdown
                             if (sb == null) {
                                 // APKs & Data 2-Column Breakdown
@@ -1207,7 +1207,7 @@ fun AppDetailScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        SwiftTonalPillButton(
+                                        TonalPillButton(
                                             text = "Send here",
                                             onClick = {
                                                 destId = dest.id
@@ -1227,7 +1227,7 @@ fun AppDetailScreen(
     if (showAdvancedSheet) {
         var showPartsHelp by remember { mutableStateOf(false) }
         val backupSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        // Swift-style: only list parts this app actually has (non-zero size), like Swift Backup.
+        // Only list parts this app actually has (non-zero size).
         val availableParts = remember(isRooted, sizeBreakdown) {
             val sb = sizeBreakdown
             listOf(
@@ -1280,7 +1280,7 @@ fun AppDetailScreen(
                     .padding(top = 6.dp, bottom = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // 1. User app parts (Swift SS #5 exact outlined 2-column pills)
+                // 1. User app parts (outlined 2-column pills)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1347,7 +1347,7 @@ fun AppDetailScreen(
                                         BackupItemType.MEDIA -> sizeBreakdown?.mediaBytes ?: 0L
                                         else -> 0L
                                     }
-                                    SwiftSheetPartPill(
+                                    SheetPartPill(
                                         title = label,
                                         subtitle = if (partBytes > 0L) RevFormatters.formatBytes(partBytes) else null,
                                         selected = checked,
@@ -1387,7 +1387,7 @@ fun AppDetailScreen(
                         ) {
                             rowItems.forEach { (id, label, enabled) ->
                                 val selected = destId == id
-                                SwiftSheetPartPill(
+                                SheetPartPill(
                                     title = label,
                                     subtitle = null,
                                     selected = selected,
@@ -1531,7 +1531,7 @@ fun AppDetailScreen(
     }
 
     pendingRestoreRecord?.let { rec ->
-        SwiftRestoreBottomSheet(
+        AppRestoreBottomSheet(
             record = rec,
             isRooted = isRooted,
             isPrivileged = isPrivileged,
@@ -1830,7 +1830,7 @@ fun AppDetailScreen(
 }
 
 @Composable
-private fun SwiftSheetPartPill(
+private fun SheetPartPill(
     title: String,
     subtitle: String?,
     selected: Boolean,
@@ -1954,7 +1954,7 @@ private fun CompactAdvancedSwitchRow(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun SwiftRestoreBottomSheet(
+private fun AppRestoreBottomSheet(
     record: BackupRecord,
     isRooted: Boolean,
     isPrivileged: Boolean = isRooted,
@@ -2031,7 +2031,7 @@ private fun SwiftRestoreBottomSheet(
                 .padding(top = 6.dp, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Swift SS #8 User app parts 2-column outlined pill grid
+            // 1. User app parts 2-column outlined pill grid
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2091,8 +2091,8 @@ private fun SwiftRestoreBottomSheet(
                             pair.forEach { item ->
                                 val availableInMode = isItemSelectableInMode(item)
                                 val active = selectedItems.contains(item) && availableInMode
-                                SwiftSheetPartPill(
-                                    title = if (availableInMode) item.swiftShortLabel() else "${item.swiftShortLabel()} (Root)",
+                                SheetPartPill(
+                                    title = if (availableInMode) item.compactShortLabel() else "${item.compactShortLabel()} (Root)",
                                     subtitle = null,
                                     selected = active,
                                     enabled = availableInMode,

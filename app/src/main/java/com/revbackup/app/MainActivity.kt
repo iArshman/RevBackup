@@ -918,7 +918,7 @@ private fun RevBackupAppShell(
                             onQuickSelectPackage = vm::startQuickSelectionWithPackage,
                             onExitBatchModeToLocal = vm::exitBatchModeToLocalApps,
                             onDeselectAll = vm::deselectAllFiltered,
-                            onStartSwiftBatchRestore = vm::startSwiftBatchRestore,
+                            onStartQuickBatchRestore = vm::startQuickBatchRestore,
                             onBatchDeleteLocalBackups = vm::deleteSelectedAppBackups,
                             onBatchUpdateAppLabels = vm::batchUpdateSelectedAppLabels,
                             onBatchSetAppsEnabled = vm::batchSetSelectedAppsEnabled,

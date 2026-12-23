@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class SwiftParityUiAndServiceAcceptanceTest {
+class UiAndServiceAcceptanceTest {
 
     @Before
     fun initWorkManager() {
@@ -120,27 +120,27 @@ class SwiftParityUiAndServiceAcceptanceTest {
     }
 
     @Test
-    fun c8_defaultThemeAndSwiftTypographyScaleArePreserved() = runBlocking {
+    fun c8_defaultThemeAndEmeraldTypographyScaleArePreserved() = runBlocking {
         val defaultPrefs = com.revbackup.app.data.preferences.UiPreferences()
         assertEquals(com.revbackup.app.ui.theme.AppThemeStyle.REVWIND, defaultPrefs.themeStyle)
-        assertTrue(!com.revbackup.app.ui.theme.AppThemeStyle.REVWIND.usesSwiftDesign)
-        assertTrue(com.revbackup.app.ui.theme.AppThemeStyle.SWIFT.usesSwiftDesign)
+        assertTrue(!com.revbackup.app.ui.theme.AppThemeStyle.REVWIND.usesEmeraldDesign)
+        assertTrue(com.revbackup.app.ui.theme.AppThemeStyle.EMERALD.usesEmeraldDesign)
         assertTrue(
             com.revbackup.app.ui.theme.AppThemeStyle.REVWIND.previewPrimaryDark !=
-                com.revbackup.app.ui.theme.AppThemeStyle.SWIFT.previewPrimaryDark
+                com.revbackup.app.ui.theme.AppThemeStyle.EMERALD.previewPrimaryDark
         )
 
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val repo = AppPreferencesRepository(ctx)
-        repo.setThemeStyle(com.revbackup.app.ui.theme.AppThemeStyle.SWIFT)
-        assertEquals(com.revbackup.app.ui.theme.AppThemeStyle.SWIFT, repo.preferencesFlow.first().themeStyle)
+        repo.setThemeStyle(com.revbackup.app.ui.theme.AppThemeStyle.EMERALD)
+        assertEquals(com.revbackup.app.ui.theme.AppThemeStyle.EMERALD, repo.preferencesFlow.first().themeStyle)
         repo.setThemeStyle(com.revbackup.app.ui.theme.AppThemeStyle.REVWIND)
         assertEquals(com.revbackup.app.ui.theme.AppThemeStyle.REVWIND, repo.preferencesFlow.first().themeStyle)
 
-        assertEquals(18f, com.revbackup.app.ui.theme.SwiftTypography.titleLarge.fontSize.value, 0.01f)
-        assertEquals(12f, com.revbackup.app.ui.theme.SwiftTypography.labelMedium.fontSize.value, 0.01f)
-        assertEquals(16f, com.revbackup.app.ui.theme.SwiftTypography.titleMedium.fontSize.value, 0.01f)
-        assertEquals(14f, com.revbackup.app.ui.theme.SwiftTypography.bodyMedium.fontSize.value, 0.01f)
+        assertEquals(18f, com.revbackup.app.ui.theme.EmeraldTypography.titleLarge.fontSize.value, 0.01f)
+        assertEquals(12f, com.revbackup.app.ui.theme.EmeraldTypography.labelMedium.fontSize.value, 0.01f)
+        assertEquals(16f, com.revbackup.app.ui.theme.EmeraldTypography.titleMedium.fontSize.value, 0.01f)
+        assertEquals(14f, com.revbackup.app.ui.theme.EmeraldTypography.bodyMedium.fontSize.value, 0.01f)
 
         assertTrue(defaultPrefs.messagesEncrypt)
         assertTrue(defaultPrefs.callLogsEncrypt)
@@ -151,7 +151,7 @@ class SwiftParityUiAndServiceAcceptanceTest {
     }
 
     @Test
-    fun c9_alphabetFastScrollerDefaultsToOffAndSwiftBatchModesMatchParity() = runBlocking {
+    fun c9_alphabetFastScrollerDefaultsToOffAndBatchModesMatch() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val repo = AppPreferencesRepository(ctx)
         assertEquals(false, com.revbackup.app.data.preferences.UiPreferences().showAlphabetFastScroller)

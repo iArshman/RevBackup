@@ -196,7 +196,7 @@ internal object RevDaemonBinderFastOps {
     }
 
     /**
-     * Swift Backup v5.1.1 parity: installs base + split APKs directly through `IPackageInstaller`
+     * Installs base + split APKs directly through `IPackageInstaller`
      * over Binder inside the already-warm privileged daemon VM — ZERO `pm` / `app_process` spawns
      * and ZERO subprocess stdin pipes!
      *
@@ -219,7 +219,7 @@ internal object RevDaemonBinderFastOps {
         val totalSize = apkFiles.sumOf { it.length() }
         val createStartNs = System.nanoTime()
 
-        // Build SessionParams with exact same flags as Swift Backup / pm install-create
+        // Build SessionParams with standard pm install-create flags
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setSize(totalSize)
             setAppPackageName(packageName)
@@ -401,7 +401,7 @@ internal object RevDaemonBinderFastOps {
         }
 
         val intentSender: IntentSender = runCatching {
-            // Prefer Parcel.writeStrongBinder + IntentSender.readIntentSenderOrNullFromParcel (Swift InstallerSourceProxy parity)
+            // Prefer Parcel.writeStrongBinder + IntentSender.readIntentSenderOrNullFromParcel
             val parcel = Parcel.obtain()
             try {
                 parcel.writeStrongBinder(iIntentSenderBinder)
@@ -588,7 +588,7 @@ internal object RevDaemonBinderFastOps {
     }
 
     /**
-     * Ported from Swift Backup's `NotificationPolicyProxy`:
+     * Notification policy Binder proxy helper:
      * reads live in-memory notification channels/ranking XML directly from `NotificationManagerService`
      * via `INotificationManager.getBackupPayload(userId)`.
      */
@@ -608,7 +608,7 @@ internal object RevDaemonBinderFastOps {
     }
 
     /**
-     * Ported from Swift Backup's `NotificationPolicyProxy`:
+     * Notification policy Binder proxy helper:
      * applies restored notification channels LIVE in RAM via `INotificationManager.applyRestore(bytes, userId)`
      * so channels take effect immediately without a reboot and are not overwritten by `system_server`.
      */
@@ -1082,7 +1082,7 @@ internal object RevDaemonBinderFastOps {
     }
 
     /**
-     * Ported from Swift Backup's Android 13–15 SMS/MMS/CallLog restricted-settings allowlister:
+     * Android 13–15 SMS/MMS/CallLog restricted-settings allowlister:
      * Unlocks Enhanced Confirmation Mode (`ACCESS_RESTRICTED_SETTINGS` / op 119) and grants
      * SMS + CallLog runtime permissions and `WRITE_SMS` AppOps so telephony restores never fail
      * silently on Android 13, 14, or 15.
@@ -1154,7 +1154,7 @@ internal object RevDaemonBinderFastOps {
                 writeSmsApplied = true
             }
         }
-        // 4. Android 15+ READ_RESTRICTED_MESSAGES (--uid mode, matching Swift uw6.java)
+        // 4. Android 15+ READ_RESTRICTED_MESSAGES (--uid mode)
         // Ensures OTP & restricted SMS rows are not silently hidden by TelephonyProvider.
         if (Build.VERSION.SDK_INT >= 35) {
             val rrmCode = resolveAppOpCode("READ_RESTRICTED_MESSAGES")

@@ -116,7 +116,7 @@ object NotificationPolicySlicer {
     }
 
     /**
-     * Ported from Swift Backup's `NotificationPolicyProxy.soundForBackup`:
+     * Notification channel sound URI extractor for backup:
      * strips app-private `content://` channel sound URIs (keeping only `media` and `settings`
      * authorities) so restored notification channels never reference unreadable or cross-ROM
      * content URIs.

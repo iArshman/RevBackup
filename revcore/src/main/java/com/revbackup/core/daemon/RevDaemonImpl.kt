@@ -841,7 +841,7 @@ class RevDaemonImpl(
         }
         return synchronized(apkInstallLock) {
             runCatching {
-            // Fast path (Swift Backup v5.1.1 parity): direct in-process IPackageInstaller Binder session
+            // Fast path: direct in-process IPackageInstaller Binder session
             // with ZERO `pm` subprocess spawns and ZERO subprocess stdin pipes!
             val binderTimings = linkedMapOf<String, Long>()
             val binderRes = RevDaemonSystemOps.withInstallVerifierGuard {
@@ -911,7 +911,7 @@ class RevDaemonImpl(
                     if (includeModernFlags && installerPackage == "com.android.vending") {
                         if (android.os.Build.VERSION.SDK_INT >= 31) {
                             add("--install-reason")
-                            add("4") // INSTALL_REASON_USER (matching Swift InstallerSourceProxy)
+                            add("4") // INSTALL_REASON_USER
                         }
                         if (android.os.Build.VERSION.SDK_INT >= 33) {
                             add("--package-source")
@@ -1194,7 +1194,7 @@ class RevDaemonImpl(
         val permResults = JSONArray()
         val appOpResults = JSONArray()
 
-        // Android 13+ Enhanced Confirmation Mode parity (Swift it7.java):
+        // Android 13+ Enhanced Confirmation Mode:
         // Lift ACCESS_RESTRICTED_SETTINGS before granting SMS/CallLog runtime permissions.
         val restrictedPerms = setOf(
             "android.permission.READ_SMS",

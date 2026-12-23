@@ -17,7 +17,7 @@ import java.io.FileOutputStream
  * - Criterion 3 (Zstd): Folder BASE -> edit + add + delete -> INCREMENTAL -> chain validation & exact restore.
  * - Criterion 8 (Zstd): 20,000-file tree benchmark + 64 MB multi-frame streaming archive + O(1) random-access tail seek.
  */
-class SwiftParityArchiveAndChainBenchmarkTest {
+class ArchiveAndChainBenchmarkTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()

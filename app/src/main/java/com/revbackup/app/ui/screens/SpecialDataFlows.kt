@@ -181,7 +181,7 @@ private fun formatRelativeAgo(iso: String): String {
 }
 
 @Composable
-private fun SwiftScreenTopBar(
+private fun FlowScreenTopBar(
     title: String,
     subtitle: String? = null,
     onBack: () -> Unit,
@@ -243,7 +243,7 @@ private fun SwiftScreenTopBar(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwiftBackupLocationSheet(
+private fun BackupLocationSheet(
     hasCloudConnected: Boolean,
     onOpenCloudSetup: () -> Unit,
     onConfirm: (destId: String, passphrase: String) -> Unit,
@@ -381,7 +381,7 @@ private fun SwiftBackupLocationSheet(
 }
 
 @Composable
-private fun SwiftCloudBackupsCard(
+private fun CloudBackupsCard(
     hasCloudConnected: Boolean,
     onOpenCloudSetup: () -> Unit
 ) {
@@ -436,10 +436,10 @@ private fun SwiftCloudBackupsCard(
 }
 
 /**
- * Swift Backup-matched Messages Dashboard + Selectable Backup / Restore Flows + Default SMS Dialog.
+ * Messages Dashboard + Selectable Backup / Restore Flows + Default SMS Dialog.
  */
 @Composable
-internal fun SwiftMessagesFlowScreen(
+internal fun MessagesFlowScreen(
     categories: List<SpecialCategoryInfo>,
     backups: List<SpecialBackupRecord>,
     messagePreviews: List<MessagePreviewItem>,
@@ -554,7 +554,7 @@ internal fun SwiftMessagesFlowScreen(
             Scaffold(
                 containerColor = cs.background,
                 topBar = {
-                    SwiftScreenTopBar(
+                    FlowScreenTopBar(
                         title = "Messages backup",
                         onBack = onBack,
                         trailing = {
@@ -778,7 +778,7 @@ internal fun SwiftMessagesFlowScreen(
                     }
 
                     item {
-                        SwiftCloudBackupsCard(
+                        CloudBackupsCard(
                             hasCloudConnected = hasCloudConnected,
                             onOpenCloudSetup = onOpenCloudSetup
                         )
@@ -814,7 +814,7 @@ internal fun SwiftMessagesFlowScreen(
             Scaffold(
                 containerColor = cs.background,
                 topBar = {
-                    SwiftScreenTopBar(
+                    FlowScreenTopBar(
                         title = if (isRestore) "RESTORE MESSAGES" else "BACKUP MESSAGES",
                         subtitle = countSubtitle,
                         onBack = { mode = MessagesSubMode.DASHBOARD },
@@ -1063,7 +1063,7 @@ internal fun SwiftMessagesFlowScreen(
     }
 
     if (showLocationSheet) {
-        SwiftBackupLocationSheet(
+        BackupLocationSheet(
             hasCloudConnected = hasCloudConnected,
             onOpenCloudSetup = onOpenCloudSetup,
             onConfirm = { destId, pass ->
@@ -1138,10 +1138,10 @@ internal fun SwiftMessagesFlowScreen(
 }
 
 /**
- * Swift Backup-matched Call Logs Dashboard + Selectable Backup / Restore Flows.
+ * Call Logs Dashboard + Selectable Backup / Restore Flows.
  */
 @Composable
-internal fun SwiftCallLogsFlowScreen(
+internal fun CallLogsFlowScreen(
     categories: List<SpecialCategoryInfo>,
     backups: List<SpecialBackupRecord>,
     callLogPreviews: List<CallLogPreviewItem>,
@@ -1190,7 +1190,7 @@ internal fun SwiftCallLogsFlowScreen(
             Scaffold(
                 containerColor = cs.background,
                 topBar = {
-                    SwiftScreenTopBar(
+                    FlowScreenTopBar(
                         title = "Call logs backup",
                         onBack = onBack
                     )
@@ -1373,7 +1373,7 @@ internal fun SwiftCallLogsFlowScreen(
                     }
 
                     item {
-                        SwiftCloudBackupsCard(
+                        CloudBackupsCard(
                             hasCloudConnected = hasCloudConnected,
                             onOpenCloudSetup = onOpenCloudSetup
                         )
@@ -1412,7 +1412,7 @@ internal fun SwiftCallLogsFlowScreen(
             Scaffold(
                 containerColor = cs.background,
                 topBar = {
-                    SwiftScreenTopBar(
+                    FlowScreenTopBar(
                         title = if (isRestore) "RESTORE CALL LOGS" else "BACKUP CALL LOGS",
                         subtitle = countSub,
                         onBack = { mode = CallLogsSubMode.DASHBOARD },
@@ -1608,7 +1608,7 @@ internal fun SwiftCallLogsFlowScreen(
     }
 
     if (showLocationSheet) {
-        SwiftBackupLocationSheet(
+        BackupLocationSheet(
             hasCloudConnected = hasCloudConnected,
             onOpenCloudSetup = onOpenCloudSetup,
             onConfirm = { destId, pass ->
@@ -1648,10 +1648,10 @@ internal fun SwiftCallLogsFlowScreen(
 }
 
 /**
- * Swift Backup-matched Wallpapers Dashboard + Full-Screen Wallpaper Preview & Set Dialog.
+ * Wallpapers Dashboard + Full-Screen Wallpaper Preview & Set Dialog.
  */
 @Composable
-internal fun SwiftWallpapersFlowScreen(
+internal fun WallpapersFlowScreen(
     backups: List<SpecialBackupRecord>,
     wallpaperPreview: Bitmap?,
     isRooted: Boolean,
@@ -1808,7 +1808,7 @@ internal fun SwiftWallpapersFlowScreen(
         Scaffold(
             containerColor = cs.background,
             topBar = {
-                SwiftScreenTopBar(
+                FlowScreenTopBar(
                     title = "Wallpapers backup",
                     onBack = onBack,
                     trailing = {
@@ -2066,7 +2066,7 @@ internal fun SwiftWallpapersFlowScreen(
                 }
 
                 item {
-                    SwiftCloudBackupsCard(
+                    CloudBackupsCard(
                         hasCloudConnected = hasCloudConnected,
                         onOpenCloudSetup = onOpenCloudSetup
                     )
@@ -2076,7 +2076,7 @@ internal fun SwiftWallpapersFlowScreen(
     }
 
     if (showBackupSheet) {
-        SwiftBackupLocationSheet(
+        BackupLocationSheet(
             hasCloudConnected = hasCloudConnected,
             onOpenCloudSetup = onOpenCloudSetup,
             onConfirm = { destId, pass ->
@@ -2103,10 +2103,10 @@ internal fun SwiftWallpapersFlowScreen(
 }
 
 /**
- * Swift Backup-matched Wi-Fi Networks Backup & Restore Dashboard.
+ * Wi-Fi Networks Backup & Restore Dashboard.
  */
 @Composable
-internal fun SwiftWifiFlowScreen(
+internal fun WifiFlowScreen(
     backups: List<SpecialBackupRecord>,
     wifiNetworks: List<WifiNetworkEntry>,
     isRooted: Boolean,
@@ -2131,7 +2131,7 @@ internal fun SwiftWifiFlowScreen(
     Scaffold(
         containerColor = cs.background,
         topBar = {
-            SwiftScreenTopBar(
+            FlowScreenTopBar(
                 title = "WiFi networks backup",
                 onBack = onBack
             )
@@ -2310,7 +2310,7 @@ internal fun SwiftWifiFlowScreen(
             }
 
             item {
-                SwiftCloudBackupsCard(
+                CloudBackupsCard(
                     hasCloudConnected = hasCloudConnected,
                     onOpenCloudSetup = onOpenCloudSetup
                 )
@@ -2319,7 +2319,7 @@ internal fun SwiftWifiFlowScreen(
     }
 
     if (showBackupSheet) {
-        SwiftBackupLocationSheet(
+        BackupLocationSheet(
             hasCloudConnected = hasCloudConnected,
             onOpenCloudSetup = onOpenCloudSetup,
             onConfirm = { destId, pass ->

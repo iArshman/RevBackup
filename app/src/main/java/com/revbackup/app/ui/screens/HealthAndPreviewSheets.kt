@@ -318,7 +318,7 @@ fun BackupHealthScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End
                                 ) {
-                                    SwiftTonalPillButton(
+                                    TonalPillButton(
                                         text = issue.actionLabel,
                                         onClick = { onActionFix(issue.actionKey) }
                                     )
@@ -525,7 +525,7 @@ fun HealthScanModalSheet(
                                     )
                                 }
                                 if (issue.actionLabel.isNotBlank()) {
-                                    SwiftTonalPillButton(
+                                    TonalPillButton(
                                         text = issue.actionLabel,
                                         onClick = { onActionFix(issue.actionKey) }
                                     )

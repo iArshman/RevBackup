@@ -821,7 +821,7 @@ internal class RevBackupRestoreCoordinator(
             val installMutex = Mutex()
             val packageLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
             val completedCount = AtomicInteger(0)
-            // Phase 2 (Swift parity): overlap extraction/prep of app N+1 with APK install of app N
+            // Phase 2: overlap extraction/prep of app N+1 with APK install of app N
             // while serializing PackageInstaller/pm commits via installMutex and same-package restores via packageLocks.
             val restoreConcurrency = if (backups.size > 1) 2 else 1
             val workerSem = Semaphore(restoreConcurrency)

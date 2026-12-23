@@ -185,7 +185,7 @@ fun WavyProgressBar(
 
 /**
  * Full-width docked bottom navigation bar:
- * - Swift theme: 1:1 untouched Swift Backup 69dp docked bar
+ * - Emerald theme: 69dp docked bar
  * - M3 Expressive themes: Official May 2025 64dp shorter flexible navigation bar with fastSpatial pill overshoot & emphasized active label
  */
 @Composable
@@ -207,9 +207,9 @@ fun FullWidthBottomNavBar(
     val haptics = rememberRevHaptics()
     val cs = MaterialTheme.colorScheme
     val vault = LocalVaultColors.current
-    val isSwift = LocalThemeStyle.current.usesSwiftDesign && !LocalDynamicColor.current
+    val isEmerald = LocalThemeStyle.current.usesEmeraldDesign && !LocalDynamicColor.current
     val barColor = when {
-        isSwift && vault.navBarContainer != Color.Unspecified -> vault.navBarContainer
+        isEmerald && vault.navBarContainer != Color.Unspecified -> vault.navBarContainer
         else -> cs.surfaceContainer
     }
 
@@ -220,7 +220,7 @@ fun FullWidthBottomNavBar(
         tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (!isSwift) {
+            if (!isEmerald) {
                 HorizontalDivider(
                     thickness = 0.5.dp,
                     color = cs.outlineVariant.copy(alpha = 0.4f)
@@ -251,7 +251,7 @@ fun FullWidthBottomNavBar(
                     )
                     val iconTint = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant
                     val labelColor = if (selected) {
-                        if (isSwift) cs.onSecondaryContainer else cs.onSurface
+                        if (isEmerald) cs.onSecondaryContainer else cs.onSurface
                     } else {
                         cs.onSurfaceVariant
                     }
@@ -673,7 +673,7 @@ fun SubScreenTopBar(
 }
 
 @Composable
-fun SwiftTonalPillButton(
+fun TonalPillButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -730,7 +730,7 @@ fun SwiftTonalPillButton(
 }
 
 @Composable
-fun SwiftSelectablePartPill(
+fun SelectablePartPill(
     title: String,
     subtitle: String? = null,
     selected: Boolean,
@@ -1246,7 +1246,7 @@ fun EmptyVaultState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(4.dp))
-            SwiftTonalPillButton(text = actionLabel, icon = Icons.Rounded.Add, onClick = onAction)
+            TonalPillButton(text = actionLabel, icon = Icons.Rounded.Add, onClick = onAction)
         }
     }
 }

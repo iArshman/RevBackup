@@ -122,7 +122,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Clean, calm Task Progress & Completion screen modelled directly after Swift Backup:
+ * Clean, calm Task Progress & Completion screen:
  * - Animated progress ring while running, scalloped checkmark (or clean error badge) when done
  * - Single uncluttered card with category, item name, and human status (never raw timing dumps)
  * - Top-right details icon reveals optional per-part details / activity log when requested
@@ -397,7 +397,7 @@ fun OperationProgressScreen(
         }
     ) { pad ->
         if (showTaskLogs) {
-            SwiftTaskLogList(
+            TaskLogList(
                 entries = diagnosticLogs,
                 modifier = Modifier
                     .fillMaxSize()
@@ -415,7 +415,7 @@ fun OperationProgressScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Hero Icon + Title (Exact Swift Backup centered calm aesthetic)
+            // Hero Icon + Title (centered calm layout)
             item {
                 Spacer(Modifier.height(4.dp))
                 Column(
@@ -574,7 +574,7 @@ fun OperationProgressScreen(
                 }
             }
 
-            // Primary Swift-style Task Card
+            // Primary Task Card
             if (primaryOp != null) {
                 item {
                     val pct by animateIntAsState(
@@ -896,7 +896,7 @@ internal fun formatTaskLogsPlainText(entries: List<DiagnosticLogEntry>): String 
 }
 
 @Composable
-internal fun SwiftTaskLogList(
+internal fun TaskLogList(
     entries: List<DiagnosticLogEntry>,
     modifier: Modifier = Modifier,
     autoScrollToEnd: Boolean = true,

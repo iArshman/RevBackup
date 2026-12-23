@@ -39,7 +39,7 @@ import com.revbackup.core.model.RawPackageVisibilityReport
 import com.revbackup.core.model.SavedApkEntry
 
 /**
- * Rev Labs screen (matches Swift Backup 19-00-44):
+ * Rev Labs screen:
  * - Miscellaneous toggles: Test PDRAs, Extra logging, Skip space checks, Extend schedule dataSync timeout
  * - Tools: Delete GMS files of apps, App visibility diagnostics, Scan local app backups
  * - Saved APK Library & Portable Settings JSON transfer

@@ -59,11 +59,11 @@ import com.revbackup.core.model.AndroidUser
 import com.revbackup.core.model.AppEntry
 
 /**
- * Swift Backup 1:1 Combined Sort + Filter Bottom Sheet (opens fully expanded).
+ * Combined Sort + Filter Bottom Sheet (opens fully expanded).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun SwiftSortFilterBottomSheet(
+internal fun AppsSortFilterBottomSheet(
     state: AppsUiState,
     allTags: List<String>,
     users: List<AndroidUser>,
@@ -392,17 +392,17 @@ internal fun SwiftSortFilterBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SwiftCompactFilterChip(
+                        CompactFilterChip(
                             label = "All",
                             selected = draftFav == FavoritesFilter.ALL,
                             onClick = { draftFav = FavoritesFilter.ALL }
                         )
-                        SwiftCompactFilterChip(
+                        CompactFilterChip(
                             label = "Favorites",
                             selected = draftFav == FavoritesFilter.FAVORITES,
                             onClick = { draftFav = FavoritesFilter.FAVORITES }
                         )
-                        SwiftCompactFilterChip(
+                        CompactFilterChip(
                             label = "Not favorites",
                             selected = draftFav == FavoritesFilter.NOT_FAVORITES,
                             onClick = { draftFav = FavoritesFilter.NOT_FAVORITES }
@@ -426,7 +426,7 @@ internal fun SwiftSortFilterBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SwiftCompactFilterChip(
+                        CompactFilterChip(
                             label = "All",
                             selected = draftLabelsFilter == LabelsFilter.ALL,
                             onClick = {
@@ -435,7 +435,7 @@ internal fun SwiftSortFilterBottomSheet(
                             }
                         )
                         if (allTags.isNotEmpty()) {
-                            SwiftCompactFilterChip(
+                            CompactFilterChip(
                                 label = if (draftSelectedLabels.isNotEmpty()) {
                                     "Labels (${draftSelectedLabels.size})"
                                 } else {
@@ -445,7 +445,7 @@ internal fun SwiftSortFilterBottomSheet(
                                 onClick = { draftLabelsFilter = LabelsFilter.SELECTED }
                             )
                         }
-                        SwiftCompactFilterChip(
+                        CompactFilterChip(
                             label = "Labelled",
                             selected = draftLabelsFilter == LabelsFilter.LABELLED,
                             onClick = {
@@ -453,7 +453,7 @@ internal fun SwiftSortFilterBottomSheet(
                                 draftSelectedLabels = emptySet()
                             }
                         )
-                        SwiftCompactFilterChip(
+                        CompactFilterChip(
                             label = "Not labelled",
                             selected = draftLabelsFilter == LabelsFilter.NOT_LABELLED,
                             onClick = {
@@ -470,7 +470,7 @@ internal fun SwiftSortFilterBottomSheet(
                         ) {
                             allTags.forEach { tag ->
                                 val picked = draftSelectedLabels.any { it.equals(tag, ignoreCase = true) }
-                                SwiftCompactFilterChip(
+                                CompactFilterChip(
                                     label = tag,
                                     selected = picked,
                                     onClick = {
@@ -510,7 +510,7 @@ internal fun SwiftSortFilterBottomSheet(
                             AppFilter.NOT_INSTALLED to "Not installed" + if (state.notInstalledBackedUpCount > 0) " (${state.notInstalledBackedUpCount})" else ""
                         )
                         backupFilters.forEach { (f, label) ->
-                            SwiftCompactFilterChip(
+                            CompactFilterChip(
                                 label = label,
                                 selected = draftFilter == f,
                                 onClick = { draftFilter = f },
@@ -542,7 +542,7 @@ internal fun SwiftSortFilterBottomSheet(
                             AppFilter.SPLIT,
                             AppFilter.EXCLUDED
                         ).forEach { f ->
-                            SwiftCompactFilterChip(
+                            CompactFilterChip(
                                 label = f.label,
                                 selected = draftFilter == f,
                                 onClick = { draftFilter = f },
@@ -566,7 +566,7 @@ internal fun SwiftSortFilterBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             users.forEach { u ->
-                                SwiftCompactFilterChip(
+                                CompactFilterChip(
                                     label = "${u.name} (${u.id})",
                                     selected = draftUserId == u.id,
                                     onClick = { draftUserId = u.id }
@@ -583,7 +583,7 @@ internal fun SwiftSortFilterBottomSheet(
 }
 
 @Composable
-private fun SwiftCompactFilterChip(
+private fun CompactFilterChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -673,11 +673,11 @@ private fun SwiftCompactFilterChip(
 }
 
 /**
- * Swift Backup 1:1 Per-App 3-Dot & Long-Press Action Sheet (SS #1 & #3).
+ * Per-App 3-Dot & Long-Press Action Sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwiftAppRowActionSheet(
+internal fun AppRowActionSheet(
     app: AppEntry,
     iconBitmap: Bitmap?,
     isFavorite: Boolean,
@@ -800,7 +800,7 @@ internal fun SwiftAppRowActionSheet(
                     } else {
                         cs.primary
                     }
-                    SwiftActionQuickPill(
+                    ActionQuickPill(
                         label = if (app.isEnabled) "Disable" else "Enable",
                         subtitle = if (!isPrivileged) "Root access or Shizuku needed" else null,
                         icon = if (app.isEnabled) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
@@ -815,7 +815,7 @@ internal fun SwiftAppRowActionSheet(
                     )
 
                     if (!app.isSystem) {
-                        SwiftActionQuickPill(
+                        ActionQuickPill(
                             label = "Uninstall",
                             icon = Icons.Rounded.DeleteOutline,
                             containerColor = cs.primary.copy(alpha = 0.14f).compositeOver(cs.surfaceContainerLow),
@@ -840,7 +840,7 @@ internal fun SwiftAppRowActionSheet(
                     }
                 }
 
-                SwiftActionQuickPill(
+                ActionQuickPill(
                     label = "Play Store",
                     icon = Icons.Rounded.PlayArrow,
                     containerColor = cs.primary.copy(alpha = 0.14f).compositeOver(cs.surfaceContainerLow),
@@ -869,7 +869,7 @@ internal fun SwiftAppRowActionSheet(
                 )
 
                 if (app.isInstalled) {
-                    SwiftActionQuickPill(
+                    ActionQuickPill(
                         label = "App info",
                         icon = Icons.Rounded.Info,
                         containerColor = cs.primary.copy(alpha = 0.14f).compositeOver(cs.surfaceContainerLow),
@@ -888,7 +888,7 @@ internal fun SwiftAppRowActionSheet(
                         testTag = "app_action_app_info"
                     )
 
-                    SwiftActionQuickPill(
+                    ActionQuickPill(
                         label = "Share APK",
                         icon = Icons.Rounded.Share,
                         containerColor = cs.primary.copy(alpha = 0.14f).compositeOver(cs.surfaceContainerLow),
@@ -909,7 +909,7 @@ internal fun SwiftAppRowActionSheet(
             )
 
             // Action List Rows (Favorites, Backup / Restore, Set app labels, Add to blacklist)
-            SwiftAppActionMenuRow(
+            AppActionMenuRow(
                 icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.Stars,
                 iconTint = if (isFavorite) cs.primary else cs.onSurfaceVariant,
                 title = if (isFavorite) "Remove from Favorites" else "Favorites",
@@ -920,7 +920,7 @@ internal fun SwiftAppRowActionSheet(
                 testTag = "app_action_favorites"
             )
 
-            SwiftAppActionMenuRow(
+            AppActionMenuRow(
                 icon = Icons.Rounded.Folder,
                 iconTint = cs.onSurfaceVariant,
                 title = "Backup / Restore",
@@ -931,7 +931,7 @@ internal fun SwiftAppRowActionSheet(
                 testTag = "app_action_backup_restore"
             )
 
-            SwiftAppActionMenuRow(
+            AppActionMenuRow(
                 icon = Icons.AutoMirrored.Rounded.Label,
                 iconTint = cs.onSurfaceVariant,
                 title = "Set app labels",
@@ -942,7 +942,7 @@ internal fun SwiftAppRowActionSheet(
                 testTag = "app_action_set_labels"
             )
 
-            SwiftAppActionMenuRow(
+            AppActionMenuRow(
                 icon = Icons.Rounded.Block,
                 iconTint = if (app.excluded) cs.error else cs.onSurfaceVariant,
                 title = if (app.excluded) "Remove from blacklist" else "Add to blacklist",
@@ -979,7 +979,7 @@ internal fun SwiftAppRowActionSheet(
 }
 
 @Composable
-private fun SwiftActionQuickPill(
+private fun ActionQuickPill(
     label: String,
     icon: ImageVector,
     containerColor: Color,
@@ -1048,7 +1048,7 @@ private fun SwiftActionQuickPill(
 }
 
 @Composable
-private fun SwiftAppActionMenuRow(
+private fun AppActionMenuRow(
     icon: ImageVector,
     iconTint: Color,
     title: String,

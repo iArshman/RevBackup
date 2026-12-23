@@ -13,8 +13,8 @@ import androidx.compose.ui.unit.sp
 import com.revbackup.app.R
 
 /**
- * Swift Backup's exact 3-weight Geist typeface family (Regular 400, Medium 500, Bold 700) + Geist Mono.
- * Preserved 100% intact for AppThemeStyle.SWIFT.
+ * 3-weight Geist typeface family (Regular 400, Medium 500, Bold 700) + Geist Mono.
+ * Used across all themes including AppThemeStyle.EMERALD.
  */
 val GeistFontFamily = FontFamily(
     Font(R.font.geist, FontWeight.Normal),
@@ -23,13 +23,13 @@ val GeistFontFamily = FontFamily(
     Font(R.font.geist_700, FontWeight.Bold)
 )
 
-/** Brand and plain families both use Geist so every screen matches Swift Backup's typeface. */
+/** Brand and plain families both use Geist across every screen. */
 val ExpressiveBrandFontFamily: FontFamily = GeistFontFamily
 val ExpressivePlainFontFamily: FontFamily = GeistFontFamily
 
 val DisplayFontFamily: FontFamily = ExpressiveBrandFontFamily
 val BodyFontFamily: FontFamily = ExpressivePlainFontFamily
-val SwiftFontFamily: FontFamily = GeistFontFamily
+val EmeraldFontFamily: FontFamily = GeistFontFamily
 
 val MonoFontFamily = FontFamily(
     Font(R.font.geist_mono, FontWeight.Normal),
@@ -56,10 +56,9 @@ private fun role(
 )
 
 /**
- * Universal typography scale matched 1:1 to Swift Backup v5.1.1 dimens.xml & styles.xml.
- * Preserved 100% untouched for Swift theme (and verified by SwiftParityUiAndServiceAcceptanceTest).
+ * Universal typography scale (Geist, 18/16/14/13/12/11sp roles).
  */
-private fun buildSwiftTypography(display: FontFamily, body: FontFamily) = Typography(
+private fun buildBaseTypography(display: FontFamily, body: FontFamily) = Typography(
     displayLarge = role(display, FontWeight.Normal, 48f, 54f, -0.25f),
     displayMedium = role(display, FontWeight.Normal, 38f, 44f),
     displaySmall = role(display, FontWeight.Medium, 32f, 38f),
@@ -78,13 +77,13 @@ private fun buildSwiftTypography(display: FontFamily, body: FontFamily) = Typogr
 )
 
 /**
- * Global type scale: identical to Swift Backup's (Geist, 18/16/14/13/12/11sp roles).
+ * Global type scale (Geist, 18/16/14/13/12/11sp roles).
  * Used by every theme so font sizes are the same on all screens.
  */
-val M3ExpressiveTypography = buildSwiftTypography(GeistFontFamily, GeistFontFamily)
+val M3ExpressiveTypography = buildBaseTypography(GeistFontFamily, GeistFontFamily)
 
 /** Emphasized variant: same sizes as the base scale, heavier weights for primary actions and badges. */
-val M3EmphasizedTypography = buildSwiftTypography(GeistFontFamily, GeistFontFamily).let { t ->
+val M3EmphasizedTypography = buildBaseTypography(GeistFontFamily, GeistFontFamily).let { t ->
     t.copy(
         titleLarge = t.titleLarge.copy(fontWeight = FontWeight.Bold),
         titleMedium = t.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -98,13 +97,13 @@ val M3EmphasizedTypography = buildSwiftTypography(GeistFontFamily, GeistFontFami
     )
 }
 
-/** Exact Swift Backup Geist typography (kept untouched for Swift theme). */
-val SwiftTypography = buildSwiftTypography(SwiftFontFamily, SwiftFontFamily)
+/** Geist typography used for the Emerald theme. */
+val EmeraldTypography = buildBaseTypography(EmeraldFontFamily, EmeraldFontFamily)
 
 /** Legacy alias pointing to M3 Expressive baseline typography. */
 val Typography = M3ExpressiveTypography
 
-/** CompositionLocal providing the active Emphasized typography set (M3EmphasizedTypography or SwiftTypography). */
+/** CompositionLocal providing the active Emphasized typography set (M3EmphasizedTypography or EmeraldTypography). */
 val LocalEmphasizedTypography = staticCompositionLocalOf { M3EmphasizedTypography }
 
 val MaterialTheme.emphasizedTypography: Typography

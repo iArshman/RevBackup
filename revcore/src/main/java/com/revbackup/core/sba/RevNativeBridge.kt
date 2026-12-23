@@ -99,7 +99,7 @@ object RevNativeBridge {
     }
 
     /**
-     * Polls native progress with Swift Backup v5.1.1 backoff: 20ms doubling up to 250ms.
+     * Polls native progress with exponential backoff: 20ms doubling up to 250ms.
      */
     suspend fun pollUntilDone(
         handle: Long,

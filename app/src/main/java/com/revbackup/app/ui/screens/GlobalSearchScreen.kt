@@ -59,7 +59,7 @@ private data class QuickToolResult(
 )
 
 /**
- * Unified Global Search screen matching stitch_swift_backup_ui_ux_design/global_search/code.html
+ * Unified Global Search screen.
  */
 @Composable
 fun GlobalSearchScreen(

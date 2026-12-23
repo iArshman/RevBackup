@@ -135,16 +135,16 @@ private fun formatFolderRelAgo(iso: String): String {
 }
 
 /**
- * Clean, Swift Backup-matched Folder Backups experience:
+ * Clean Folder Backups experience:
  * - 2-tab layout (`Local folder setups` | `Cloud backups`)
  * - Full-screen `New folder setup` with native folder picker (ZERO SAF!) + Display name (0/30)
  * - Clean `Folder Detail` screen (`Open folder` / `Delete setup` single-line pills, LAST MODIFIED,
  *   SIZE, `+ Backup`, `Device backups` with Base backup & `Restore`, `Cloud backups`)
- * - Swift-style `Backup strategy` & `Restore strategy` bottom sheets
+ * - `Backup strategy` & `Restore strategy` bottom sheets
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwiftFoldersScreen(
+internal fun FoldersScreen(
     volumes: List<StorageVolumeInfo>,
     currentPath: String,
     parentPath: String?,
@@ -173,7 +173,7 @@ internal fun SwiftFoldersScreen(
     var screenMode by remember { mutableStateOf(FolderScreenMode.LIST) }
     var activeBookmark by remember { mutableStateOf<FolderBookmark?>(null) }
 
-    // Swift-style quick actions / batch selection (0 = backup, 1 = restore, 2 = delete local backups)
+    // Quick actions / batch selection (0 = backup, 1 = restore, 2 = delete local backups)
     var showQuickSheet by remember { mutableStateOf(false) }
     var selectAction by remember { mutableIntStateOf(0) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
@@ -1006,7 +1006,7 @@ internal fun SwiftFoldersScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        // Folder Overview Card (Exact Swift Backup 21-47-10-60 / 21-47-28-32)
+                        // Folder Overview Card
                         item {
                             VaultCard(
                                 containerColor = cs.surfaceContainer,
@@ -1322,7 +1322,7 @@ internal fun SwiftFoldersScreen(
                     }
                 }
 
-                // Swift Backup Strategy Bottom Sheet (21-47-13-63)
+                // Backup Strategy Bottom Sheet
                 if (showBackupStrategySheet) {
                     var strategyIdx by remember { mutableIntStateOf(0) }
                     var toDevice by remember { mutableStateOf(true) }
@@ -1487,7 +1487,7 @@ internal fun SwiftFoldersScreen(
                     }
                 }
 
-                // Swift Restore Strategy Bottom Sheet (21-47-31-36)
+                // Restore Strategy Bottom Sheet
                 pendingRestoreRecord?.let { rec ->
                     var restoreStrategyIdx by remember { mutableIntStateOf(0) }
                     val isM3Expressive = LocalIsM3Expressive.current

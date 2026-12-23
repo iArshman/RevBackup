@@ -131,12 +131,12 @@ class LaunchAndCrashRecoveryTest {
             composeRule.onNodeWithTag("subscreen_back_button").performClick()
             composeRule.waitForIdle()
 
-            // Open Color theme card sheet, select Swift, and verify Home Swift dashboard renders without crash
+            // Open Color theme card sheet, select Emerald, and verify Home Emerald dashboard renders without crash
             composeRule.onNodeWithTag("settings_screen_list").performScrollToNode(hasTestTag("settings_color_theme"))
             composeRule.onNodeWithTag("settings_color_theme").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("color_theme_sheet").assertIsDisplayed()
-            composeRule.onNodeWithTag("theme_style_swift").performClick()
+            composeRule.onNodeWithTag("theme_style_emerald").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_home").performClick()
             composeRule.waitForIdle()

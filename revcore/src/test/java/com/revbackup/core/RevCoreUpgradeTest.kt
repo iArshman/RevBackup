@@ -21,7 +21,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.AEADBadTagException
 
-class RevSwiftParityUpgradeTest {
+class RevCoreUpgradeTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()

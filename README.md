@@ -68,8 +68,8 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>Built-in Installer &amp; Importer</strong><br />
-      Install <strong>APK / APKS / XAPK / APKM</strong> bundles via Root or Shizuku, and import existing <strong>Swift Backup</strong> (<code>SBA1</code> &amp; zip) archives seamlessly.
+      <strong>Built-in Bundle Installer</strong><br />
+      Install <strong>APK / APKS / XAPK / APKM</strong> bundles directly via Root or Shizuku.
     </td>
     <td width="50%" valign="top">
       <strong>Native In-App Updates</strong><br />

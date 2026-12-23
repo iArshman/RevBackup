@@ -42,7 +42,7 @@ import java.io.RandomAccessFile
 import java.security.MessageDigest
 
 /**
- * Live SBA2 backup/restore orchestrator aligned with Swift Backup v5.1.1:
+ * Live SBA2 backup/restore orchestrator:
  * - On-disk layout `<backupRoot>/<pkg>/<yyyyMMdd-HHmmss-XX>/` ([SbaLayoutManager])
  * - Native fd-passing daemon pipeline ([SbaDaemonBridge] -> `sba_tar_fd.c`)
  * - Streaming container writer/reader ([SbaContainerWriter] / [SbaContainerReader])
@@ -63,7 +63,7 @@ object SbaLiveEngine {
     fun resolveZstdLevel(codec: CompressionCodec): Int = codec.zstdLevel
 
     /**
-     * Exact Swift Backup v5.1.1 `SpaceChecker` (`Lpu7;`):
+     * Pre-flight free-space checker:
      * `available = free - 50 MiB` (fails immediately if `free <= 50 MiB`),
      * `need = size + max(16 MiB, size / 100)`.
      */
@@ -402,7 +402,7 @@ object SbaLiveEngine {
         if (baseFile == null || !baseFile.isFile || !baseFile.canRead()) {
             error("ERR_NO_BASE_APK: Base APK unreadable for ${app.packageName}")
         }
-        // Per real Swift Backup v5.1.1 sample: <pkg>.app is a RAW APK (PK\x03\x04), NOT wrapped in SBA1/tar.
+        // <pkg>.app is a RAW APK (PK\x03\x04), NOT wrapped in SBA1/tar.
         val appOut = File(backupDir, SbaContainerFormat.partFileName(app.packageName, SbaContainerFormat.PART_APP))
         val (rawSize, _) = copyRawApkWithSha256(baseFile, appOut)
         partsOut[SbaContainerFormat.PART_APP] = SbaPartMetadata(
@@ -453,7 +453,7 @@ object SbaLiveEngine {
             )
         }
 
-        // Swift Backup v5.1.1 parity: <pkg>.libs contains shared library APKs (sharedLibraryFiles *.apk), NOT JNI lib/*.so.
+        // <pkg>.libs contains shared library APKs (sharedLibraryFiles *.apk), NOT JNI lib/*.so.
         val daemonLibs = daemonState?.optJSONArray("sharedLibraryFiles")?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
         }.orEmpty()
@@ -582,7 +582,7 @@ object SbaLiveEngine {
                 for ((itemType, partCode, relSub) in extras) {
                     coroutineContext.ensureActive()
                     if (itemType !in request.items) continue
-                    // Swift Backup v5.1.1 parity: Android 11+ restricts Android/data and Android/obb without Root or Shizuku
+                    // Android 11+ restricts Android/data and Android/obb without Root or Shizuku
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                         (itemType == BackupItemType.EXTERNAL || itemType == BackupItemType.OBB)
                     ) {
@@ -1361,7 +1361,7 @@ object SbaLiveEngine {
     }
 
     /**
-     * Exact Swift Backup v5.1.1 `Luq;.a` unchanged-APK check (used for skip-install on restore):
+     * Unchanged-APK check (used for skip-install on restore):
      * compares `versionCode`, `versionName`, base APK `sizeMirrored`, `splits` presence, and `libs` presence.
      */
     internal fun isSameInstalledApk(
@@ -1437,7 +1437,7 @@ object SbaLiveEngine {
     }
 
     /**
-     * Swift Backup v5.1.1 parity: installs shared-library APKs from `<pkg>.libs` BEFORE installing `<pkg>.app` + `<pkg>.splits`.
+     * Installs shared-library APKs from `<pkg>.libs` BEFORE installing `<pkg>.app` + `<pkg>.splits`.
      */
     private suspend fun restoreSharedLibsBeforeApk(
         store: RevVaultStore,
@@ -1502,7 +1502,7 @@ object SbaLiveEngine {
     }
 
     /**
-     * Swift Backup v5.1.1 `AppDowngradeTask` clean root downgrade with `.downgrade` safety APK + CE data backup & rollback.
+     * Clean root downgrade with `.downgrade` safety APK + CE data backup & rollback.
      */
     private suspend fun executeCleanRootDowngradeSba(
         store: RevVaultStore,
@@ -1752,7 +1752,7 @@ object SbaLiveEngine {
                 var appFile = SbaLayoutManager.findPartFile(dir, SbaContainerFormat.PART_APP, pkg)
                 var legacyFallbackZip: File? = null
 
-                // Swift Backup v5.1.1 parity: when chosen backup has no APK, locate newest sibling backup with an APK!
+                // When chosen backup has no APK, locate newest sibling backup with an APK!
                 if (appFile == null) {
                     val fallbackDir = SbaLayoutManager.findFallbackApkBackupDir(store.allBackupRoots(), pkg, dir)
                     if (fallbackDir != null) {
@@ -1856,7 +1856,7 @@ object SbaLiveEngine {
                             !appFile?.absolutePath.orEmpty().startsWith("/data/user/")
 
                         val installResult: Result<String> = if (isRawApk && appFile != null && splitsFile == null && !isDowngrade && shizukuCanReadDirect) {
-                            // Fast path matching Swift Backup v5.1.1: stream raw <pkg>.app straight into PackageInstaller session!
+                            // Fast path: stream raw <pkg>.app straight into PackageInstaller session!
                             if (silentBackend == null) {
                                 val block = suspend {
                                     installer.installRawApkFiles(
@@ -2117,7 +2117,7 @@ object SbaLiveEngine {
             val partOutcomes = mutableListOf<PartOutcome>()
             val summaryParts = mutableListOf<String>()
 
-            // Pre-restore hidden-package check (Swift Backup v5.1.1 parity)
+            // Pre-restore hidden-package check
             val preSnap = queryInstalledSnapshot(context, pkg, targetUserId, backend)
             if (targetUserId == 0 && preSnap.hidden && preSnap.installed) {
                 error(hiddenPackageErrorMessage(pkg))
@@ -2181,7 +2181,7 @@ object SbaLiveEngine {
 
             try {
                 if (wantsDataOrExt && isInstalledNow) {
-                    // Swift Backup v5.1.1 parity: always force-stop target app BEFORE unpacking data/extdat/exp/med!
+                    // Always force-stop target app BEFORE unpacking data/extdat/exp/med!
                     RevDaemonClient.forceStop(context, backend, pkg, targetUserId)
                 }
 
@@ -2436,7 +2436,7 @@ object SbaLiveEngine {
             } catch (ce: CancellationException) {
                 cancelledDuringRestore = ce
             } finally {
-                // 5. Swift Backup v5.1.1 parity: post-restore re-enable + permissions/AppOps/SSAID/notification channels/accessibility
+                // 5. Post-restore re-enable + permissions/AppOps/SSAID/notification channels/accessibility
                 // execute inside finally (NonCancellable) whenever the package is installed — even if cancelled mid-restore!
                 withContext(NonCancellable) {
                     if (disableForExt) {

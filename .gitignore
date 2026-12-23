@@ -18,3 +18,13 @@ debug.keystore.base64
 my-upload-key.jks
 *.apk
 *.aab
+
+# Local SBA sample binaries (never commit real app archives)
+revcore/src/test/resources/*_samples/*.app
+revcore/src/test/resources/*_samples/*.dat
+revcore/src/test/resources/*_samples/*.extdat
+revcore/src/test/resources/*_samples/*.exp
+revcore/src/test/resources/*_samples/*.med
+revcore/src/test/resources/*_samples/*.splits
+revcore/src/test/resources/*_samples/*.libs
+revcore/src/test/resources/*_samples/*.extra

@@ -580,15 +580,15 @@ class BackupForegroundService : Service() {
                     playSound -> DONE_CHANNEL_SOUND_ID
                     else -> DONE_CHANNEL_SILENT_ID
                 }
-                // Swift-style result for single-app tasks: "Backup successful" + app name + app icon.
+                // Compact result for single-app tasks: "Backup successful" + app name + app icon.
                 val singleAppVerb = when (progress.type) {
                     "backup" -> "Backup"
                     "restore" -> "Restore"
                     else -> null
                 }
                 val appName = progress.title.substringAfter(": ", "").trim()
-                val swiftStyle = progress.done && singleAppVerb != null && appName.isNotBlank()
-                val notifTitle = if (swiftStyle) {
+                val isSingleAppCompletion = progress.done && singleAppVerb != null && appName.isNotBlank()
+                val notifTitle = if (isSingleAppCompletion) {
                     val outcome = when {
                         progress.runStatus == com.revbackup.core.model.OperationRunStatus.CANCELLED -> "cancelled"
                         progress.runStatus == com.revbackup.core.model.OperationRunStatus.COMPLETED_WITH_ISSUES -> "completed with issues"
@@ -597,9 +597,9 @@ class BackupForegroundService : Service() {
                     }
                     "$singleAppVerb $outcome"
                 } else progress.title
-                val notifText = if (swiftStyle) appName else subtitle
-                val notifBig = if (swiftStyle && subtitle.isNotBlank() && subtitle != appName) "$appName\n$subtitle" else null
-                val appIcon: android.graphics.Bitmap? = if (swiftStyle) {
+                val notifText = if (isSingleAppCompletion) appName else subtitle
+                val notifBig = if (isSingleAppCompletion && subtitle.isNotBlank() && subtitle != appName) "$appName\n$subtitle" else null
+                val appIcon: android.graphics.Bitmap? = if (isSingleAppCompletion) {
                     try {
                         val pm = context.packageManager
                         val info = pm.getInstalledApplications(0).firstOrNull { pm.getApplicationLabel(it).toString() == appName }

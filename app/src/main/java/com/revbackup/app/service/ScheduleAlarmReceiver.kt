@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Non-exported receiver triggered by [ExactScheduleAlarmScheduler].
- * Matches Swift Backup v5.1.1 `AlarmReceiver`:
+ * Scheduled backup alarm receiver:
  * 1. Acquires a 60-second `PARTIAL_WAKE_LOCK` so CPU cannot sleep during handoff.
  * 2. Immediately re-arms the next exact alarm.
  * 3. Starts [BackupForegroundService] (`dataSync`) directly to execute due schedules,
@@ -46,7 +46,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                 // if FGS started, or let the 60s timeout guard the expedited worker launch.
                 pending.finish()
                 if (wakeLock != null && false) {
-                    // Intentionally rely on acquire(60_000L) auto-release matching Swift's wl.acquire(60_000L)
+                    // Intentionally rely on acquire(60_000L) auto-release
                 }
             }
         }

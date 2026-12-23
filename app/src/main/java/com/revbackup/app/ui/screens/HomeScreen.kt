@@ -149,7 +149,7 @@ fun HomeScreen(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptics = rememberRevHaptics()
-    val isSwiftTheme = LocalThemeStyle.current.usesSwiftDesign && !LocalDynamicColor.current
+    val isEmeraldTheme = LocalThemeStyle.current.usesEmeraldDesign && !LocalDynamicColor.current
     val scope = rememberCoroutineScope()
 
     var isRefreshing by remember { mutableStateOf(false) }
@@ -197,14 +197,14 @@ fun HomeScreen(
                 .fillMaxSize()
                 .testTag("home_screen_list"),
             contentPadding = PaddingValues(
-                start = if (isSwiftTheme) 12.dp else 16.dp,
-                end = if (isSwiftTheme) 12.dp else 16.dp,
+                start = if (isEmeraldTheme) 12.dp else 16.dp,
+                end = if (isEmeraldTheme) 12.dp else 16.dp,
                 top = 8.dp,
                 bottom = 24.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(if (isSwiftTheme) 20.dp else 22.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isEmeraldTheme) 20.dp else 22.dp)
         ) {
-            // 1. Top App Bar: Swift-style centered wordmark header, used by every theme
+            // 1. Top App Bar: centered wordmark header, used by every theme
             run {
                 item {
                     val badgeLabel = when {
@@ -249,7 +249,7 @@ fun HomeScreen(
                                 ),
                                 maxLines = 1
                             )
-                            if (isSwiftTheme) Surface(
+                            if (isEmeraldTheme) Surface(
                                 shape = RoundedCornerShape(3.5.dp),
                                 color = cs.primary,
                                 modifier = Modifier.height(15.dp)
@@ -319,7 +319,7 @@ fun HomeScreen(
                         label = "home_operation_accent"
                     )
                     val opSource = remember { MutableInteractionSource() }
-                    if (isSwiftTheme) {
+                    if (isEmeraldTheme) {
                         OutlinedCard(
                             onClick = {
                                 haptics.click()
@@ -568,7 +568,7 @@ fun HomeScreen(
                 ),
                 ExpressiveBentoTileSpec(
                     title = "Call Logs",
-                    icon = if (isSwiftTheme) SwiftCallLogsIcon else Icons.Rounded.Call,
+                    icon = if (isEmeraldTheme) CompactCallLogsIcon else Icons.Rounded.Call,
                     tint = vault.tintContacts,
                     isCircleIcon = true,
                     tag = "cat_contacts",
@@ -584,7 +584,7 @@ fun HomeScreen(
                 ),
                 ExpressiveBentoTileSpec(
                     title = "Wallpapers",
-                    icon = if (isSwiftTheme) Icons.Rounded.Image else Icons.Rounded.Wallpaper,
+                    icon = if (isEmeraldTheme) Icons.Rounded.Image else Icons.Rounded.Wallpaper,
                     tint = vault.tintWallpaper,
                     isCircleIcon = true,
                     tag = "cat_wallpapers",
@@ -592,7 +592,7 @@ fun HomeScreen(
                 ),
                 ExpressiveBentoTileSpec(
                     title = "WiFi",
-                    icon = if (isSwiftTheme) SwiftWifiWedgeIcon else Icons.Rounded.Wifi,
+                    icon = if (isEmeraldTheme) CompactWifiWedgeIcon else Icons.Rounded.Wifi,
                     tint = vault.tintWifi,
                     isCircleIcon = false,
                     tag = "cat_wifi",
@@ -621,8 +621,8 @@ fun HomeScreen(
                 else -> cs.primary
             }
 
-            // 2. OVERVIEW Card (100% Swift Backup matched unified borderless Overview card)
-            if (isSwiftTheme) {
+            // 2. OVERVIEW Card (unified borderless Overview card for Emerald theme)
+            if (isEmeraldTheme) {
                 item {
                     Column(
                         modifier = Modifier.animateItem(),
@@ -775,7 +775,7 @@ fun HomeScreen(
                                     color = vault.subtleDivider
                                 )
 
-                                // Flat Root Status row inside unified Overview card (exact Swift style)
+                                // Flat Root Status row inside unified Overview card
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -844,7 +844,7 @@ fun HomeScreen(
                                     color = vault.subtleDivider
                                 )
 
-                                // 6 Category Pills inside unified Overview Card (100% Swift dark translucent circle + bright icon)
+                                // 6 Category Pills inside unified Overview Card (dark translucent circle + bright icon)
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                                     val perRow = if (maxWidth >= 600.dp) 3 else 2
                                     Column(
@@ -1183,7 +1183,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Android,
                             contentDescription = null,
-                            tint = if (isSwiftTheme) cs.onSurfaceVariant else vault.tintApps,
+                            tint = if (isEmeraldTheme) cs.onSurfaceVariant else vault.tintApps,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -1274,7 +1274,7 @@ fun HomeScreen(
                                     )
                                 }
 
-                                SwiftActionPillPair(
+                                ActionPillPair(
                                     onDeviceClick = { onNavigate(HomeDestination.RESTORE_ALL_DEVICE) },
                                     onCloudClick = { onNavigate(HomeDestination.RESTORE_ALL_CLOUD) },
                                     deviceTag = "home_restore_button",
@@ -1357,7 +1357,7 @@ fun HomeScreen(
                             },
                             interactionSource = moreSource,
                             shape = connectedGroupShape(ConnectedGroupPosition.BOTTOM),
-                            color = if (isSwiftTheme) cs.surfaceContainer else cs.surfaceContainerHigh,
+                            color = if (isEmeraldTheme) cs.surfaceContainer else cs.surfaceContainerHigh,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .pressBounce(moreSource, 0.98f)
@@ -1378,7 +1378,7 @@ fun HomeScreen(
                                     ),
                                     color = cs.primary
                                 )
-                                if (isSwiftTheme) {
+                                if (isEmeraldTheme) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                         contentDescription = "Open apps quick actions",
@@ -1412,8 +1412,8 @@ fun HomeScreen(
                 HomeQuickCategorySection(
                     sectionTitle = "MESSAGES QUICK ACTIONS",
                     sectionIcon = Icons.Rounded.Chat,
-                    accentTint = if (isSwiftTheme) cs.onSurfaceVariant else vault.tintMessages,
-                    swiftStyle = isSwiftTheme,
+                    accentTint = if (isEmeraldTheme) cs.onSurfaceVariant else vault.tintMessages,
+                    emeraldStyle = isEmeraldTheme,
                     backupTitle = "Backup messages",
                     backupSubtitle = "Create a new backup of all messages on this device",
                     restoreTitle = "Restore messages",
@@ -1428,9 +1428,9 @@ fun HomeScreen(
             item {
                 HomeQuickCategorySection(
                     sectionTitle = "CALL LOGS QUICK ACTIONS",
-                    sectionIcon = if (isSwiftTheme) SwiftCallLogsIcon else Icons.Rounded.Call,
-                    accentTint = if (isSwiftTheme) cs.onSurfaceVariant else vault.tintContacts,
-                    swiftStyle = isSwiftTheme,
+                    sectionIcon = if (isEmeraldTheme) CompactCallLogsIcon else Icons.Rounded.Call,
+                    accentTint = if (isEmeraldTheme) cs.onSurfaceVariant else vault.tintContacts,
+                    emeraldStyle = isEmeraldTheme,
                     backupTitle = "Backup call logs",
                     backupSubtitle = "Create a new backup of all call logs on this device",
                     restoreTitle = "Restore call logs",
@@ -1446,8 +1446,8 @@ fun HomeScreen(
                 HomeQuickCategorySection(
                     sectionTitle = "FOLDERS QUICK ACTIONS",
                     sectionIcon = Icons.Rounded.Folder,
-                    accentTint = if (isSwiftTheme) cs.onSurfaceVariant else vault.tintPaths,
-                    swiftStyle = isSwiftTheme,
+                    accentTint = if (isEmeraldTheme) cs.onSurfaceVariant else vault.tintPaths,
+                    emeraldStyle = isEmeraldTheme,
                     backupTitle = "Backup folders",
                     backupSubtitle = "Create backups for folder setups on this device",
                     restoreTitle = "Restore folders",
@@ -1469,9 +1469,9 @@ fun HomeScreen(
             onDismissRequest = { showQuickBackupSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = cs.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = if (isSwiftTheme) 24.dp else 28.dp, topEnd = if (isSwiftTheme) 24.dp else 28.dp),
+            shape = RoundedCornerShape(topStart = if (isEmeraldTheme) 24.dp else 28.dp, topEnd = if (isEmeraldTheme) 24.dp else 28.dp),
             dragHandle = {
-                if (isSwiftTheme) BottomSheetDefaults.DragHandle() else M3ExpressiveSheetDragHandle()
+                if (isEmeraldTheme) BottomSheetDefaults.DragHandle() else M3ExpressiveSheetDragHandle()
             }
         ) {
             Column(
@@ -1626,15 +1626,15 @@ private data class ExpressiveBentoTileSpec(
     val dest: HomeDestination
 )
 
-private val SwiftCallLogsIcon: ImageVector by lazy {
+private val CompactCallLogsIcon: ImageVector by lazy {
     ImageVector.Builder(
-        name = "SwiftCallLogs",
+        name = "CompactCallLogs",
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
         viewportWidth = 24f,
         viewportHeight = 24f
     ).apply {
-        // Phone handset on left/bottom + 3 horizontal log lines at top-right (exact Swift Backup Call Logs glyph)
+        // Phone handset on left/bottom + 3 horizontal log lines at top-right (Call Logs glyph)
         path(fill = SolidColor(Color.White)) {
             moveTo(13.5f, 4.5f)
             horizontalLineTo(20.5f)
@@ -1681,15 +1681,15 @@ private val SwiftCallLogsIcon: ImageVector by lazy {
     }.build()
 }
 
-private val SwiftWifiWedgeIcon: ImageVector by lazy {
+private val CompactWifiWedgeIcon: ImageVector by lazy {
     ImageVector.Builder(
-        name = "SwiftWifiWedge",
+        name = "CompactWifiWedge",
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
         viewportWidth = 24f,
         viewportHeight = 24f
     ).apply {
-        // Solid filled Wi-Fi fan wedge (exact Swift Backup WiFi pill glyph)
+        // Solid filled Wi-Fi fan wedge (Wi-Fi pill glyph)
         path(fill = SolidColor(Color.White)) {
             moveTo(12.0f, 3.5f)
             curveTo(7.28f, 3.5f, 3.01f, 5.34f, 0.42f, 8.31f)
@@ -1702,7 +1702,7 @@ private val SwiftWifiWedgeIcon: ImageVector by lazy {
 }
 
 @Composable
-private fun SwiftActionPillPair(
+private fun ActionPillPair(
     onDeviceClick: () -> Unit,
     onCloudClick: () -> Unit,
     deviceTag: String = "",
@@ -1883,7 +1883,7 @@ private fun HomeQuickCategorySection(
     sectionTitle: String,
     sectionIcon: ImageVector,
     accentTint: Color,
-    swiftStyle: Boolean = false,
+    emeraldStyle: Boolean = false,
     backupTitle: String,
     backupSubtitle: String,
     restoreTitle: String,
@@ -1896,7 +1896,7 @@ private fun HomeQuickCategorySection(
     val haptics = rememberRevHaptics()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            modifier = Modifier.padding(horizontal = if (swiftStyle) 8.dp else 4.dp),
+            modifier = Modifier.padding(horizontal = if (emeraldStyle) 8.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1975,7 +1975,7 @@ private fun HomeQuickCategorySection(
                         )
                     }
 
-                    SwiftActionPillPair(
+                    ActionPillPair(
                         onDeviceClick = onRestoreDeviceClick,
                         onCloudClick = onRestoreCloudClick
                     )

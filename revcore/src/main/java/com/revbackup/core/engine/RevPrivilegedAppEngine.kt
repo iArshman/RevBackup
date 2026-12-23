@@ -412,7 +412,7 @@ class RevPrivilegedAppEngine(
                     recordPart(UnifiedBackupPart("data_de", status = PartStatus.SKIPPED, errorCode = "ERR_PART_SIZE_LIMIT", errorMessage = "Skipped: DE data exceeds ${partLimits.dataMb} MiB limit"))
                 }
             } else if (wantsPrivateData) {
-                // Live non-disruptive backup (Swift Backup parity): SQLite WAL/journal consistency is preserved
+                // Live non-disruptive backup: SQLite WAL/journal consistency is preserved
                 // without killing active apps, VPN tunnels, or background sessions during backup.
                 onProgress(60, "archiving-data", app.packageName)
                 val cePath = if (BackupItemType.DATA in request.items) "/data/user/${request.userId}/${app.packageName}" else ""
@@ -2035,7 +2035,7 @@ class RevPrivilegedAppEngine(
                 }
             }
 
-            // Swift Backup parity: restore permissions/AppOps/SSAID/notif-channels/accessibility
+            // Restore permissions/AppOps/SSAID/notif-channels/accessibility
             // even on cancel if the package is already installed.
             suspend fun restorePostInstallMetadata() {
                 if (postMetaApplied) return

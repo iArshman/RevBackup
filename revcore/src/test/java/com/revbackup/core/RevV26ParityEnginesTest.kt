@@ -302,7 +302,7 @@ class RevV26ParityEnginesTest {
     }
 
     @Test
-    fun swiftCentralizedDefaults_andSeparateAppVsFolderCompressionPersistCleanly() = runBlocking {
+    fun centralizedDefaults_andSeparateAppVsFolderCompressionPersistCleanly() = runBlocking {
         val defaults = AppEngineConfig()
         assertEquals(MultipleBackupStrategy.SINGLE, defaults.multipleBackupStrategy)
         assertFalse(defaults.forcePlayStoreInstaller)
@@ -367,7 +367,7 @@ class RevV26ParityEnginesTest {
         assertEquals(RevVaultStore.STANDARD_PORTABLE_VAULT_KEY, standardPass)
 
         val plainPayload = tempFolder.newFile("app_data.tar.zst")
-        val expectedBytes = "Swift-grade portable encrypted app data payload".repeat(64).toByteArray()
+        val expectedBytes = "Portable encrypted app data payload".repeat(64).toByteArray()
         plainPayload.writeBytes(expectedBytes)
         val encryptedOnPhoneA = File(sharedBackupFolder, "data.tar.zst.revenc")
         RevVaultCrypto.encryptFile(plainPayload, encryptedOnPhoneA, standardPass)
@@ -407,13 +407,13 @@ class RevV26ParityEnginesTest {
     }
 
     @Test
-    fun swiftCrossCheck_downgradeSkipContinuesDataSystemAppGuardAndAccountsLocalScan() = runBlocking {
+    fun crossCheck_downgradeSkipContinuesDataSystemAppGuardAndAccountsLocalScan() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val shadowPm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
         val env = EngineEnvironment(
             appContext = ctx,
-            stateDir = tempFolder.newFolder("swift_cc_state"),
-            defaultBackupRoot = tempFolder.newFolder("swift_cc_vault")
+            stateDir = tempFolder.newFolder("cc_state"),
+            defaultBackupRoot = tempFolder.newFolder("cc_vault")
         )
         val store = RevVaultStore(env)
         val browser = com.revbackup.core.engine.RevVaultBrowserEngine(store)

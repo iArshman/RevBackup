@@ -17,8 +17,8 @@ data class SbaStreamingEntryInput(
 )
 
 /**
- * Big-endian SBA1 v2 container writer and reader matching the real Swift Backup v5.1.1
- * sample (`gg.altare.verify.dat`) byte-for-byte:
+ * Big-endian SBA1 v2 container writer and reader implementing the container layout:
+ *
  * - SBA1 header: 144 bytes, big-endian, keyCheck[16] at 68..83, chunkSize u64 at 84..91,
  *   argon2MemoryKiB u32 at 92..95, parallelism u16 at 96..97, kdfFlag u16 at 98..99,
  *   kdfOutputLen u16 at 100..101, indexMacFlag u16 at 102..103, indexMac[32] at 104..135.

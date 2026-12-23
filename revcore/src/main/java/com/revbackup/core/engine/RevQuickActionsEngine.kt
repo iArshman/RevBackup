@@ -17,7 +17,7 @@ import com.revbackup.core.security.RevSecurityGuards
 import java.util.Locale
 
 /**
- * Swift Backup v5.1.1 Quick Actions engine (`101..104`, `201..203`, `301`, `302`, plus
+ * Quick Actions engine (`101..104`, `201..203`, `301`, `302`, plus
  * Messages/Calls/Folders quick action keys) shared by scheduled quick-action jobs and
  * pinned launcher shortcuts.
  */
@@ -85,7 +85,7 @@ object RevQuickActionsEngine {
     }
 
     /**
-     * Exact Swift v5.1.1 `Lzc7.a(allowUser, allowSystem, allowFavorite, app)` union predicate:
+     * App selection union predicate (`allowUser`, `allowSystem`, `allowFavorite`, `app`):
      * `(allowUser && !app.isSystem) || (allowSystem && app.isSystem) || (allowFavorite && isFavorite)`
      */
     fun matchesAllowedAppTypes(
@@ -106,7 +106,7 @@ object RevQuickActionsEngine {
 
     /**
      * Deduplicates by `(userId, packageName)` and sorts case-insensitively by label (`String.CASE_INSENSITIVE_ORDER`)
-     * then `packageName`, matching Swift `ScheduleAppsLoader` (`Loe7`).
+     * then `packageName`.
      */
     fun deduplicateAndSortApps(apps: Iterable<AppEntry>): List<AppEntry> {
         val seen = HashSet<String>()

@@ -318,9 +318,9 @@ fun AppBackupSettingsScreen(
         }
     }
 
-    // Swift 2-option Compression level dialog (No compression / Fastest (Default))
+    // 2-option Compression level dialog (No compression / Fastest (Default))
     if (showCompressionDialog) {
-        SwiftCompressionLevelDialog(
+        CompressionLevelDialog(
             currentKey = config.compression,
             onSelect = { normalized ->
                 onUpdateConfig { it.copy(compression = normalized) }
@@ -419,7 +419,7 @@ fun AppBackupSettingsScreen(
 }
 
 @Composable
-internal fun SwiftCompressionLevelDialog(
+internal fun CompressionLevelDialog(
     currentKey: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
@@ -525,7 +525,7 @@ fun EncryptionSettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = navBottom + 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Standard strategy card (Swift Screenshot 7)
+            // 1. Standard strategy card
             item {
                 StrategyRadioCard(
                     title = "Standard",
@@ -542,7 +542,7 @@ fun EncryptionSettingsScreen(
                 )
             }
 
-            // 2. Advanced strategy card with Set user password button inside (Swift Screenshot 7)
+            // 2. Advanced strategy card with Set user password button inside
             item {
                 StrategyRadioCard(
                     title = "Advanced",
@@ -1435,7 +1435,7 @@ fun FolderBackupSettingsScreen(
     }
 
     if (showCompressionDialog) {
-        SwiftCompressionLevelDialog(
+        CompressionLevelDialog(
             currentKey = config.folderCompression,
             onSelect = { normalized ->
                 onUpdateConfig { it.copy(folderCompression = normalized) }

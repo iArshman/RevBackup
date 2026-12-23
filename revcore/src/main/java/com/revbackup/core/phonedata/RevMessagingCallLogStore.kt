@@ -23,7 +23,7 @@ import java.security.MessageDigest
 data class ExportSmsResult(val json: JSONArray, val xml: String, val count: Int)
 
 /**
- * SMS, MMS metadata, Swift-compatible conversation bundles (`messages_backup/conversations`),
+ * SMS, MMS metadata, conversation bundles (`messages_backup/conversations`),
  * and Call Log capture, deduplicated restore with retry cap, and preview loaders.
  */
 class RevMessagingCallLogStore(private val context: Context) {
@@ -189,7 +189,7 @@ class RevMessagingCallLogStore(private val context: Context) {
     }
 
     /**
-     * Writes Swift-compatible `messages_backup/conversations/<thread>.json` and `messages_backup/mms_data/mms_metadata.json`
+     * Writes `messages_backup/conversations/<thread>.json` and `messages_backup/mms_data/mms_metadata.json`
      * from exported SMS + MMS arrays, including MMS-only conversations.
      */
     fun writeConversationBundles(stagingDir: File, smsArr: JSONArray, mmsArr: JSONArray) {
@@ -424,7 +424,7 @@ class RevMessagingCallLogStore(private val context: Context) {
     }
 
     /**
-     * Restores MMS messages using Swift Backup v5.1.1's exact deduplication key
+     * Restores MMS messages using deterministic deduplication key
      * `(date, date_sent, m_type)` (`Lyo5$a.isMmsOnDevice`) and cleans up any partial MMS row
      * (`Lcm;.deletePartialMms`) if address or binary-part writing fails.
      */
@@ -726,7 +726,7 @@ class RevMessagingCallLogStore(private val context: Context) {
     }
 
     /**
-     * Restores Call Logs matching Swift Backup v5.1.1 (`Ly31;` / `CallsTask`):
+     * Restores Call Logs:
      * - Exact deduplication key `(date, number, type)` (including empty-number private/withheld calls)
      * - Fallback content URIs + per-item retry cap of 10 attempts without aborting remaining items.
      */
@@ -833,7 +833,7 @@ class RevMessagingCallLogStore(private val context: Context) {
     }
 
     /**
-     * Restores SMS messages matching Swift Backup v5.1.1 (`Lht7$a.isSmsOnDevice`):
+     * Restores SMS messages with on-device deduplication:
      * exact deduplication key `(date, date_sent, address, type)`.
      */
     fun importSmsMessages(

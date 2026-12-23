@@ -573,7 +573,7 @@ class RevVaultBrowserEngine(private val store: RevVaultStore) {
                         entry = zis.nextEntry
                     }
                 }
-                // Swift FULL_RESTORE parity: prune extraneous files/directories ONLY after extraction succeeds
+                // Clean-sync restore: prune extraneous files/directories ONLY after extraction succeeds
                 if (cleanSync) {
                     fun pruneZipTarget(curDir: File, relBase: String) {
                         val children = curDir.listFiles() ?: return

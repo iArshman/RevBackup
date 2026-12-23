@@ -418,7 +418,7 @@ class LocalPackageInstaller(private val env: EngineEnvironment) {
     }
 
     /**
-     * Streams raw APK files (such as Swift-layout `<pkg>.app` which lacks a `.apk` extension)
+     * Streams raw APK files (such as SBA-layout `<pkg>.app` which lacks a `.apk` extension)
      * straight into [PackageInstaller.Session.openWrite] with zero temp copies.
      */
     suspend fun installRawApkFiles(

@@ -39,7 +39,7 @@ import com.revbackup.app.ui.theme.LocalVaultColors
 import com.revbackup.app.ui.theme.emphasizedTypography
 
 /**
- * Calm, state-driven Restore screen inspired by Swift Backup:
+ * Calm, state-driven Restore screen:
  * - True Empty State when no local backups exist (no 0-B hero, no disabled CTA, no empty password box).
  * - Clean Populated State with snapshot summary, app restore picker, conditional encryption input,
  *   and APK/Bundle (.apks/.apkm/.xapk) installer.

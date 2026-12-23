@@ -99,7 +99,7 @@ enum class CompressionCodec(val apiKey: String, val label: String) {
         get() = if (this == ZSTD_FAST) "Fastest (Default)" else summaryLabel
 
     companion object {
-        /** Swift Backup v5.1.1 Lls1 compression levels: 0, 1, 3, 5, 7, 9. */
+        /** Zstd compression levels: 0, 1, 3, 5, 7, 9. */
         val selectableLevels: List<CompressionCodec> = listOf(NONE, ZSTD_FAST, ZSTD, ZSTD_NORMAL, ZSTD_MAX, ZSTD_ULTRA)
 
         fun fromApiKey(raw: String?): CompressionCodec {
@@ -595,7 +595,7 @@ data class AppEngineConfig(
     }
 
     /**
-     * Applies Swift `blacklist_data` (APK-only) and per-app item/glob/size overrides for batch backups.
+     * Applies `blacklist_data` (APK-only) and per-app item/glob/size overrides for batch backups.
      */
     fun applyPerAppBatchOverrides(packageName: String, template: BackupRequest): BackupRequest {
         val customItems = appItems[packageName]
@@ -830,7 +830,7 @@ data class FolderIncrementalChainResult(
 )
 
 /**
- * Swift-parity folder restore strategies:
+ * Folder restore strategies:
  * - [OVERWRITE]: Overwrite existing files while preserving extra local files (default).
  * - [CLEAN_SYNC]: Wipe target directory first so restored state matches the backup 1:1.
  * - [MISSING_ONLY]: Restore only files that do not currently exist on disk (`skipExisting = true`).

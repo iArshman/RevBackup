@@ -163,7 +163,7 @@ static int should_exclude_rel(const char *rel, int exclude_cache) {
     if (strcmp(rel, "lib") == 0 || strncmp(rel, "lib/", 4) == 0) return 1;
     if (exclude_cache && (strcmp(rel, "cache") == 0 || strncmp(rel, "cache/", 6) == 0)) return 1;
     if (strncmp(rel, "shared_prefs/com.google.android.gms.", 36) == 0) return 1;
-    /* NOTE: no_backup is intentionally NOT excluded per Swift Backup v5.1.1 spec */
+    /* NOTE: no_backup is intentionally NOT excluded */
     return 0;
 }
 

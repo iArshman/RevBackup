@@ -40,11 +40,11 @@ import java.util.Calendar
 import java.util.TimeZone
 
 /**
- * Regression test suite verifying Swift Backup v5.1.1 audit fixes across Areas A, B, D, E, F, G, and H.
+ * Regression test suite verifying core audit fixes across Areas A, B, D, E, F, G, and H.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class SwiftAuditAreaRegressionTest {
+class AuditAreaRegressionTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -52,7 +52,7 @@ class SwiftAuditAreaRegressionTest {
     // --- Area A: Argon2id defaults & SBA fast passphrase verification ---
 
     @Test
-    fun areaA_argon2idDefaultsMatchSwiftSpec() {
+    fun areaA_argon2idDefaultsMatchSpec() {
         assertEquals(16 * 1024, Argon2id.DEFAULT_MEMORY_KIB)
         assertEquals(3, Argon2id.DEFAULT_ITERATIONS)
         assertEquals(1, Argon2id.DEFAULT_PARALLELISM)
@@ -63,7 +63,7 @@ class SwiftAuditAreaRegressionTest {
         SbaTestCryptoBackend.install()
         try {
             val outFile = File(tmp.newFolder("sba_pw"), "com.example.demo.dat")
-            val payload = "hello swift sba streaming check".toByteArray(Charsets.UTF_8)
+            val payload = "hello revbackup sba streaming check".toByteArray(Charsets.UTF_8)
             val entries = listOf(
                 SbaStreamingEntryInput(
                     name = "data",
@@ -79,7 +79,7 @@ class SwiftAuditAreaRegressionTest {
                     }
                 )
             )
-            val meta = """{"appId":"com.example.demo","kind":"swiftbackup.app-data"}"""
+            val meta = """{"appId":"com.example.demo","kind":"revbackup.app-data"}"""
             SbaContainerWriter.writeStreaming(
                 outputFile = outFile,
                 entries = entries,
@@ -175,7 +175,7 @@ class SwiftAuditAreaRegressionTest {
     // --- Area E: Schedule battery modes, multi-day weekly trigger, and Quick Actions 101-302 ---
 
     @Test
-    fun areaE_batteryConditionModesMatchSwift() {
+    fun areaE_batteryConditionModesMatchSpec() {
         val noneJob = ScheduleJob(id = "1", name = "n", batteryCondition = "none", requireCharging = true, minBattery = 80)
         assertNull(SchedulePlannerMath.evaluateBatteryBlock(noneJob, isCharging = false, batteryPercent = 5))
 
@@ -281,7 +281,7 @@ class SwiftAuditAreaRegressionTest {
     // --- Area G: Lls1 compression levels, per-part limits, installer & batch overrides ---
 
     @Test
-    fun areaG_compressionLevelsMatchSwiftLls1() {
+    fun areaG_compressionLevelsMatchPreset() {
         assertEquals(0, CompressionCodec.NONE.zstdLevel)
         assertEquals(1, CompressionCodec.ZSTD_FAST.zstdLevel)
         assertEquals(3, CompressionCodec.ZSTD.zstdLevel)

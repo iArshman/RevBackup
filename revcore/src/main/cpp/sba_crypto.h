@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-/* Exact SBA1 / SBA2 constants matching Swift Backup v5.1.1 spec */
+/* SBA1 / SBA2 container format constants */
 #define SBA_MAGIC_FILE   "SBA1"
 #define SBA_MAGIC_ENTRY  "SAE1"
 #define SBA_MAGIC_INDEX  "SAI1"

@@ -66,7 +66,7 @@ import com.revbackup.core.model.DirectoryEntry
 import com.revbackup.core.model.StorageVolumeInfo
 
 /**
- * Clean, Swift-style Material 3 folder picker powered by direct storage access.
+ * Clean Material 3 folder picker powered by direct storage access.
  * Spacious, uncluttered hierarchy: top navigation bar, compact volume selector + clickable breadcrumb trail,
  * minimal folder list with subtle dividers, and a sticky primary confirmation bar.
  */

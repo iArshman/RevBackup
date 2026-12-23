@@ -812,7 +812,7 @@ class RevVaultStore(val env: EngineEnvironment) {
     }
 
     /**
-     * Swift v5.1.1 parity (`Lr66.e`): when `advanced` (USER_PASSWORD) mode is enabled, refuse to
+     * When `advanced` (USER_PASSWORD) mode is enabled, refuse to
      * silently encrypt new backups with the standard key if no custom user/app password is set.
      */
     fun resolvePassphraseForBackup(packageName: String, encryptionRequested: Boolean = true): String = synchronized(stateLock) {
@@ -1372,7 +1372,7 @@ class RevVaultStore(val env: EngineEnvironment) {
     companion object {
         const val VAULT_DEVICE_KEY_FILE = ".rev_device_key"
         /**
-         * Portable Standard encryption vault key modeled after Swift Backup's Standard strategy:
+         * Portable Standard encryption vault key:
          * encrypts every local archive with AES-256-GCM at rest while surviving factory resets
          * and copy-to-new-phone restores without losing device-only Keystore files.
          */

@@ -830,7 +830,7 @@ class RevSystemManager(
                 }
                 return xml.replaceRange(match.range, updatedTag)
             }
-            // Swift SsaidHelper.addSsaid parity: freshly installed apps have no <setting> entry
+            // Freshly installed apps have no <setting> entry
             // until first launch. Insert a well-formed entry with id = maxId + 1 and name = currentUid.
             if (appUid <= 0) return null
             val closeIdx = xml.lastIndexOf("</settings>")

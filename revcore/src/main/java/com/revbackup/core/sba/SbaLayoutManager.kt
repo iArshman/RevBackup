@@ -18,11 +18,11 @@ import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Exact Swift Backup v5.1.1 on-disk layout & LocalMetadata model:
+ * SBA2 on-disk layout & LocalMetadata model:
  * - Directory: <backupRoot>/<pkg>/<yyyyMMdd-HHmmss-XX>/ where XX = 2 distinct random uppercase letters.
  * - Part filenames: <pkg>.<part> (app, splits, libs, dat, extdat, exp, med, extra).
  * - `<pkg>.app` is a RAW APK file (starts with `PK\x03\x04`).
- * - Metadata stored in our own `metadata.json` (never reads Swift's encrypted `<pkg>.xml`/`<pkg>.extra`).
+ * - Metadata stored in `metadata.json`.
  * - Metadata rejected if > 100 KiB.
  * - Valid backup iff metadata exists AND at least one of app/dat/extdat/exp/med exists.
  * - Delete libs/splits archives when newer APK has none.
@@ -406,7 +406,7 @@ object SbaLayoutManager {
     }
 
     /**
-     * Looks up `<pkg>.<partCode>` first (Swift Backup v5.1.1 sample naming), then falls back to
+     * Looks up `<pkg>.<partCode>` first, then falls back to
      * bare `<partCode>` / `<partCode>.sba`.
      */
     fun findPartFile(backupDir: File, partCode: String, packageName: String = inferPackageName(backupDir)): File? {
@@ -430,7 +430,7 @@ object SbaLayoutManager {
     }
 
     /**
-     * Swift Backup v5.1.1 parity: when the chosen backup directory has no APK part, locate the newest
+     * When the chosen backup directory has no APK part, locate the newest
      * sibling backup of [packageName] across [backupRoots] that contains a valid APK (`<pkg>.app` or legacy `apk.zip`).
      */
     fun findFallbackApkBackupDir(
