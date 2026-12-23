@@ -444,7 +444,6 @@ object SbaLayoutManager {
         val dirsToScan = buildList {
             chosenDir.parentFile?.takeIf { it.isDirectory }?.let { add(it) }
             for (root in backupRoots) {
-                File(root, packageName).takeIf { it.isDirectory }?.let { add(it) }
                 File(root, "apps/$packageName").takeIf { it.isDirectory }?.let { add(it) }
             }
         }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
@@ -546,7 +545,7 @@ object SbaLayoutManager {
                 )
             }
         }
-        val isLocked = metadata.isProtected || File(backupDir, ".protectedBackup").exists() || File(backupDir, ".locked").exists()
+        val isLocked = metadata.isProtected || File(backupDir, ".protectedBackup").exists()
         val isPinned = File(backupDir, ".pinned").exists()
         return UnifiedManifest(
             backupId = backupDir.name,

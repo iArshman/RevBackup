@@ -116,7 +116,7 @@ class RevRoomIndexTest {
         val activeRoot = store.backupsRoot
         assertEquals(defaultRoot.canonicalPath, activeRoot.canonicalPath)
         assertTrue(File(activeRoot, ".nomedia").exists())
-        assertTrue(File(store.pathBackupsRoot, ".nomedia").exists())
+        assertTrue(File(store.unifiedStore.kindRoot(com.revbackup.core.store.BackupKind.FOLDER), ".nomedia").exists())
         assertTrue(store.allBackupRoots().any { it.canonicalPath == activeRoot.canonicalPath })
     }
 }

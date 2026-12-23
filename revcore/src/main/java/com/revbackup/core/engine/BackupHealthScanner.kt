@@ -286,7 +286,7 @@ object BackupHealthScanner {
         val incomplete = mutableListOf<String>()
         val roots = store.allBackupRoots().flatMap { store.unifiedStore.withUserRoots(it) }
             .filter { it.exists() && it.isDirectory }
-        val v3KindDirs = setOf("apps", "phone_data", "folders")
+        val v3KindDirs = setOf("apps", "folders")
         val v3FlatKindDirs = setOf(
             "adb",
             "messages", "call_logs", "contacts", "calendar",
@@ -356,18 +356,7 @@ object BackupHealthScanner {
                             inspectSnapshotDir(snap, "${top.name}/${snap.name}")
                         }
                     }
-                    else -> {
-                        // Legacy 2-level <pkg>/<backupId>
-                        val snapDirs = top.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }.orEmpty()
-                        if (snapDirs.isEmpty()) {
-                            val hasLooseFiles = top.listFiles()?.any { it.isFile && !it.name.startsWith(".") } == true
-                            if (hasLooseFiles) incomplete.add(top.name)
-                        } else {
-                            for (snap in snapDirs) {
-                                inspectSnapshotDir(snap, "${top.name}/${snap.name}")
-                            }
-                        }
-                    }
+                    else -> Unit
                 }
             }
         }

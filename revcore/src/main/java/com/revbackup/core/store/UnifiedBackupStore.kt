@@ -32,9 +32,6 @@ import java.util.UUID
  *   - <category>/<backupId>/manifest.json  (messages, call_logs, contacts, calendar, wallpapers, wifi, bluetooth, dns, settings, ...)
  *   - folders/<folderId>/<backupId>/manifest.json
  *   - adb/<backupId>/manifest.json
- *
- * Also transparently indexes legacy directories (<pkg>/<ts>_<ver>, phone_data/<scope>/<backupId>, .special_backups, .special, .paths, .adb_backups)
- * on read so pre-refactor backups remain visible, restorable, and deletable through the exact same API.
  */
 class UnifiedBackupStore(val vault: RevVaultStore) {
 
@@ -45,11 +42,6 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         "rcs", "dns", "settings", "system_settings",
         "bundle", "special"
     )
-    private val reservedDirs = setOf(
-        ".paths", ".special", ".special_backups", ".adb_backups",
-        ".config_exports", ".snapshot_repos", "apps", "phone_data", "folders", "adb", SelfApkExporter.DIR_NAME
-    ) + phoneDataCategoryDirs
-
     private val userDirRegex = Regex("user_\\d+")
 
     /** Root for one Android user's app backups: the vault root for user 0, `user_<id>/` for others. */
@@ -59,9 +51,6 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
     /** A backup root plus every per-user sub-root inside it. */
     fun withUserRoots(root: File): List<File> =
         listOf(root) + root.listFiles()?.filter { it.isDirectory && userDirRegex.matches(it.name) }.orEmpty()
-
-    private fun isPackageDirName(name: String): Boolean =
-        name !in reservedDirs && !name.startsWith(".") && !userDirRegex.matches(name)
 
     private fun utcStampNow(): String =
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).apply {
@@ -128,31 +117,10 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
             for (pkgDir in File(root, BackupKind.APP.rootSubdir).listFiles()?.filter { it.isDirectory }.orEmpty()) {
                 for (child in pkgDir.listFiles().orEmpty()) sweepDir(child)
             }
-            for (pkgDir in root.listFiles()?.filter { it.isDirectory && isPackageDirName(it.name) }.orEmpty()) {
-                for (child in pkgDir.listFiles().orEmpty()) {
-                    if (!child.isDirectory || child.name.startsWith(".")) continue
-                    if (isPendingBackupDir(child)) {
-                        sweepDir(child)
-                    } else if (!File(child, "manifest.json").exists() &&
-                        SbaLayoutManager.isValidBackupFolderName(child.name) &&
-                        !SbaLayoutManager.isValidBackupDir(child)
-                    ) {
-                        val ref = child.absolutePath
-                        if (runCatching { child.deleteRecursively() }.getOrDefault(false)) {
-                            cleaned++
-                            runCatching { vault.indexRepository.deleteUnifiedByRef(ref) }
-                        }
-                    }
-                }
-            }
             for (cat in phoneDataCategoryDirs) {
                 for (child in File(root, cat).listFiles()?.filter { it.isDirectory }.orEmpty()) {
                     sweepDir(child)
                 }
-            }
-            for (scopeDir in File(root, BackupKind.PHONE_DATA.rootSubdir).listFiles()?.filter { it.isDirectory }.orEmpty()) {
-                sweepDir(scopeDir)
-                for (child in scopeDir.listFiles().orEmpty()) sweepDir(child)
             }
             for (folderDir in File(root, BackupKind.FOLDER.rootSubdir).listFiles()?.filter { it.isDirectory }.orEmpty()) {
                 sweepDir(folderDir)
@@ -378,12 +346,10 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         val dir = File(ref)
         if (!isValidBackupDir(dir)) return@withContext false
         val protectFile = File(dir, ".protectedBackup")
-        val legacyLockFile = File(dir, ".locked")
         if (locked) {
             protectFile.writeText("locked\n")
         } else {
             protectFile.delete()
-            legacyLockFile.delete()
         }
         patchManifestField(dir) { put("locked", locked) }
         if (SbaLayoutManager.isSbaBackupDir(dir) && !SbaLayoutManager.isLegacyBackupDir(dir)) {
@@ -458,8 +424,7 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
         if (!isValidBackupDir(dir)) return@withContext false
         val mf = inspectBackupWithStoredKeys(dir) ?: inspectBackup(ref)
         val isLocked = (mf?.locked == true) ||
-            File(dir, ".protectedBackup").exists() ||
-            File(dir, ".locked").exists()
+            File(dir, ".protectedBackup").exists()
         if (isLocked && !forceUnlock) return@withContext false
 
         // Never orphan surviving incremental folder deltas by deleting a live BASE or parent ancestor
@@ -709,33 +674,18 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
                         pkgDir.listFiles()?.forEach { snapDir -> tryAdd(snapDir, BackupKind.APP) }
                     }
                 }
-                // Legacy app layout: <root>/<pkg>/<ts>_<ver>
-                root.listFiles()?.filter { it.isDirectory && isPackageDirName(it.name) }?.forEach { pkgDir ->
-                    if (scopeId.isNullOrBlank() || pkgDir.name == scopeId) {
-                        pkgDir.listFiles()?.forEach { snapDir -> tryAdd(snapDir, BackupKind.APP) }
-                    }
-                }
             }
 
-            // 2. Canonical per-category folders <root>/<category>/<backupId> + legacy phone_data/<scope>/<backupId>, .special_backups & .special
+            // 2. Canonical per-category folders <root>/<category>/<backupId>
             if (kind == null || kind == BackupKind.PHONE_DATA) {
                 for (cat in phoneDataCategoryDirs) {
                     val catDir = File(root, cat)
                     if (!catDir.isDirectory) continue
                     catDir.listFiles()?.forEach { snapDir -> tryAdd(snapDir, BackupKind.PHONE_DATA) }
                 }
-                File(root, BackupKind.PHONE_DATA.rootSubdir).listFiles()?.filter { it.isDirectory }?.forEach { scopeDir ->
-                    if (File(scopeDir, "manifest.json").exists()) {
-                        tryAdd(scopeDir, BackupKind.PHONE_DATA)
-                    } else {
-                        scopeDir.listFiles()?.forEach { snapDir -> tryAdd(snapDir, BackupKind.PHONE_DATA) }
-                    }
-                }
-                File(root, ".special_backups").listFiles()?.forEach { tryAdd(it, BackupKind.PHONE_DATA) }
-                File(root, ".special").listFiles()?.forEach { tryAdd(it, BackupKind.PHONE_DATA) }
             }
 
-            // 3. Canonical folders/<folderId>/<backupId> + legacy .paths
+            // 3. Canonical folders/<folderId>/<backupId>
             if (kind == null || kind == BackupKind.FOLDER) {
                 File(root, BackupKind.FOLDER.rootSubdir).listFiles()?.filter { it.isDirectory }?.forEach { folderDir ->
                     if (File(folderDir, "manifest.json").exists()) {
@@ -744,13 +694,11 @@ class UnifiedBackupStore(val vault: RevVaultStore) {
                         folderDir.listFiles()?.forEach { snapDir -> tryAdd(snapDir, BackupKind.FOLDER) }
                     }
                 }
-                File(root, ".paths").listFiles()?.forEach { tryAdd(it, BackupKind.FOLDER) }
             }
 
-            // 4. Canonical adb/<backupId> + legacy .adb_backups
+            // 4. Canonical adb/<backupId>
             if (kind == null || kind == BackupKind.ADB) {
                 File(root, BackupKind.ADB.rootSubdir).listFiles()?.forEach { tryAdd(it, BackupKind.ADB) }
-                File(root, ".adb_backups").listFiles()?.forEach { tryAdd(it, BackupKind.ADB) }
             }
         }
 

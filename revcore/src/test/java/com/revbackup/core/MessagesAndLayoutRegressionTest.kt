@@ -20,8 +20,6 @@ import com.revbackup.core.model.BackupRequest
 import com.revbackup.core.model.CompressionCodec
 import com.revbackup.core.phonedata.RevMessagingCallLogStore
 import com.revbackup.core.phonedata.RevPhoneDataEngine
-import com.revbackup.core.sba.LocalMetadata
-import com.revbackup.core.sba.SbaLayoutManager
 import com.revbackup.core.sba.SbaLiveEngine
 import com.revbackup.core.store.BackupKind
 import com.revbackup.core.store.PartStatus
@@ -293,7 +291,7 @@ class MessagesAndLayoutRegressionTest {
     private fun newMessagingStore(ctx: Context): RevMessagingCallLogStore = RevMessagingCallLogStore(ctx)
 
     @Test
-    fun sbaAppBackup_writesUnderAppsFolder_whileLegacyFlatRootStillReadable() = runBlocking {
+    fun sbaAppBackup_writesUnderAppsFolder() = runBlocking {
         val store = newStore()
         val apkFile = File(tempFolder.root, "sample.apk").apply { writeBytes(ByteArray(256) { 0x50 }) }
         val app = AppEntry(
@@ -323,15 +321,7 @@ class MessagesAndLayoutRegressionTest {
         val rec = res.getOrThrow()
         assertTrue("Expected SBA backup under /apps/${app.packageName}/, got ${rec.ref}", rec.ref.contains("/apps/${app.packageName}/"))
 
-        // Legacy flat directory <root>/<pkg>/<stamp> must still be discovered & eligible as APK fallback
-        val legacyDir = SbaLayoutManager.allocateBackupDir(store.backupsRoot, "com.example.legacy", 1700000000000L)
-        File(legacyDir, "com.example.legacy.app").writeBytes(ByteArray(64) { 1 })
-        SbaLayoutManager.writeMetadataAtomic(
-            legacyDir,
-            LocalMetadata(packageName = "com.example.legacy", name = "Legacy", versionCode = 1L, versionName = "1.0", dateBackup = 1700000000000L)
-        )
         val allApps = store.unifiedStore.listBackups(BackupKind.APP)
         assertTrue(allApps.any { it.scopeId == "com.example.sba" && it.ref.contains("/apps/com.example.sba/") })
-        assertTrue(allApps.any { it.scopeId == "com.example.legacy" })
     }
 }

@@ -504,16 +504,12 @@ class RevLabsToolsEngine(
         }
 
     /**
-     * Scans `<Vault>/apps/` (and legacy `<Vault>/backups/`) for local app backup folders,
+     * Scans `<Vault>/apps/` for local app backup folders,
      * diagnosing missing manifests, encrypted metadata that cannot be unlocked with active/old keys,
      * empty directories, or incomplete archives.
      */
     suspend fun scanLocalAppBackupsDiagnostic(): String = withContext(Dispatchers.IO) {
-        val roots = buildList {
-            store.unifiedStore.withUserRoots(store.backupsRoot).forEach { add(File(it, "apps")) }
-            val legacy = File(store.backupsRoot, "backups")
-            if (legacy.exists()) add(legacy)
-        }
+        val roots = store.unifiedStore.withUserRoots(store.backupsRoot).map { File(it, "apps") }
         var pkgFolders = 0
         var snapshotFolders = 0
         var validBackups = 0

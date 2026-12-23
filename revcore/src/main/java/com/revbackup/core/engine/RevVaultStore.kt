@@ -152,7 +152,6 @@ class RevVaultStore(val env: EngineEnvironment) {
             return legacyBackupsRoot.also { ensureNoMedia(it) }
         }
 
-    val pathBackupsRoot: File get() = File(backupsRoot, ".paths").apply { ensureNoMedia(this) }
     val configExportsDir: File get() = File(backupsRoot, ".config_exports").apply { ensureNoMedia(this) }
     val logsDir: File get() = File(stateDir, "logs").apply { mkdirs() }
 

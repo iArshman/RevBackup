@@ -50,7 +50,7 @@ class RevPhase3AndPowerFeaturesTest {
         val engine = RevAppBackupEngine(store, browser)
 
         fun createFakeSnap(ts: String, createdAtIso: String): File {
-            val dir = File(store.backupsRoot, "com.demo.app/$ts").apply { mkdirs() }
+            val dir = File(store.backupsRoot, "apps/com.demo.app/$ts").apply { mkdirs() }
             File(dir, "manifest.json").writeText(
                 JSONObject()
                     .put("package_name", "com.demo.app")

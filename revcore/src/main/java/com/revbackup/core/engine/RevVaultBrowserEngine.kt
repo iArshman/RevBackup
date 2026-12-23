@@ -535,28 +535,11 @@ class RevVaultBrowserEngine(private val store: RevVaultStore) {
                     }
                 }
                 var count = 0
-                var sawAnyEntry = false
-                val singleLegacyEmptyDir = "${targetDir.name.trimEnd('/')}/"
                 onProgress(65, "restoring", targetPath)
                 ZipInputStream(BufferedInputStream(FileInputStream(tempZip))).use { zis ->
                     var entry = zis.nextEntry
                     while (entry != null) {
                         val entryNameNorm = entry.name.replace('\\', '/').trimStart('/')
-                        // Guard against legacy 1-entry "<folderName>/" empty-folder placeholder creating a bogus nested subfolder
-                        if (entry.isDirectory && !sawAnyEntry && entryNameNorm == singleLegacyEmptyDir) {
-                            val next = zis.nextEntry
-                            if (next == null) {
-                                break
-                            }
-                            // There are more entries, so it really was a subdirectory named after parent
-                            sawAnyEntry = true
-                            val outFirst = SecurityValidators.requirePathUnderTarget(targetDir, entryNameNorm)
-                            outFirst.mkdirs()
-                            markExpected(entryNameNorm)
-                            entry = next
-                            continue
-                        }
-                        sawAnyEntry = true
                         val out = SecurityValidators.requirePathUnderTarget(targetDir, entryNameNorm)
                         markExpected(entryNameNorm)
                         if (!entry.isDirectory) {

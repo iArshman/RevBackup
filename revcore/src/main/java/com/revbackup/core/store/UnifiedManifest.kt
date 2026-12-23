@@ -513,7 +513,6 @@ object UnifiedManifestCodec {
         }
 
         val locked = File(dir, ".protectedBackup").exists() ||
-            File(dir, ".locked").exists() ||
             json.optBoolean("locked", false)
         val pinned = File(dir, ".pinned").exists() || json.optBoolean("pinned", false)
         val verified = json.optBoolean("verified", true)
@@ -739,9 +738,9 @@ object UnifiedManifestCodec {
         if (hinted != null) return hinted
         val path = dir.absolutePath
         return when {
-            json.has("categories") || path.contains("/.special_backups/") || path.contains("/.special/") -> BackupKind.PHONE_DATA
-            json.has("source_path") || json.has("saf_tree_uri") || path.contains("/.paths/") || path.contains("/folders/") -> BackupKind.FOLDER
-            json.has("paths") || path.contains("/.adb_backups/") || path.contains("/adb/") -> BackupKind.ADB
+            json.has("categories") -> BackupKind.PHONE_DATA
+            json.has("source_path") || json.has("saf_tree_uri") || path.contains("/folders/") -> BackupKind.FOLDER
+            json.has("paths") || path.contains("/adb/") -> BackupKind.ADB
             else -> BackupKind.APP
         }
     }

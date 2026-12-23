@@ -289,8 +289,6 @@ class RevSafTreeEngine(
                     cur = cur.substringBeforeLast('/', "")
                 }
             }
-            var sawAnyEntry = false
-            val legacyEmptyPlaceholder = "${mf.title.trimEnd('/')}/"
             onProgress(50, "restoring", srcName)
             try {
                 rawStream.use { decOrRaw ->
@@ -301,22 +299,6 @@ class RevSafTreeEngine(
                         var entry = zis.nextEntry
                         while (entry != null) {
                             val rawNorm = entry.name.replace('\\', '/').trimStart('/')
-                            if (entry.isDirectory && !sawAnyEntry && rawNorm == legacyEmptyPlaceholder) {
-                                val next = zis.nextEntry
-                                if (next == null) break
-                                sawAnyEntry = true
-                                val safeFirst = SecurityValidators.sanitizeArchiveEntry(rawNorm)
-                                if (safeFirst != null) {
-                                    var parentDocId = rootDocId
-                                    for (dirName in safeFirst.split('/').filter { it.isNotBlank() }) {
-                                        parentDocId = findOrCreateSafChildDir(treeUri, parentDocId, dirName) ?: parentDocId
-                                    }
-                                    markExpected(safeFirst)
-                                }
-                                entry = next
-                                continue
-                            }
-                            sawAnyEntry = true
                             val safeRel = SecurityValidators.sanitizeArchiveEntry(rawNorm)
                             if (safeRel != null) {
                                 markExpected(safeRel)

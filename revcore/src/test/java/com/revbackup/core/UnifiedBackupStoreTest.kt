@@ -6,8 +6,6 @@ import com.revbackup.core.api.EngineEnvironment
 import com.revbackup.core.engine.RevVaultStore
 import com.revbackup.core.store.*
 import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +37,7 @@ class UnifiedBackupStoreTest {
     }
 
     @Test
-    fun unifiedStoreWritesCanonicalLayoutReadsLegacyAndEnforcesRetention() = runBlocking {
+    fun unifiedStoreWritesCanonicalLayoutAndEnforcesRetention() = runBlocking {
         val (vault, unified) = newStore()
 
         // 1. Write two APP backups into canonical store
@@ -87,21 +85,6 @@ class UnifiedBackupStoreTest {
             )
         )
         assertEquals(RunStatus.COMPLETED_WITH_ISSUES, m2.runStatus)
-
-        // 3. Legacy Phone Data directory in .special_backups must still appear in listBackups()
-        val legacyPd = File(vault.backupsRoot, ".special_backups/20260101_000000").apply { mkdirs() }
-        File(legacyPd, "special.zip").writeBytes(ByteArray(64) { 3 })
-        File(legacyPd, "manifest.json").writeText(
-            JSONObject()
-                .put("created_at", "2026-01-01T00:00:00Z")
-                .put("categories", JSONArray(listOf("contacts", "call_logs")))
-                .put("archive_file", "special.zip")
-                .put("size_bytes", 64L)
-                .toString()
-        )
-        val pdList = unified.listPhoneDataBackups()
-        assertEquals(1, pdList.size)
-        assertEquals(listOf("contacts", "call_logs"), pdList[0].categories)
 
         // 4. Conditional(1) keeps newest unlocked (d2) AND locked (d1)
         val d3 = unified.allocateBackupDir(BackupKind.APP, "com.example.demo", "12")
