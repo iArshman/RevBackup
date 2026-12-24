@@ -766,6 +766,7 @@ class RevSystemManager(
 
         fun readLicenseText(): String =
             "RevBackup & RevCore Engine\n" +
+                "Licensed under the GNU General Public License v3.0 (GPL-3.0).\n\n" +
                 "Self-contained modular Android backup engine built on RevCore (IRevDaemon AIDL, " +
                 "android.system.Os POSIX/SELinux preservation, zstd-jni streaming compression, and RVB2 chunked AES-256-GCM).\n\n" +
                 "Third-party open-source components:\n" +

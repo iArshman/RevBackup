@@ -53,6 +53,35 @@ class AppUpdateManagerTest {
         assertEquals("1.1", release!!.versionName)
         assertEquals("RevBackup-v1.1.apk", release.apkName)
         assertEquals("https://example.com/RevBackup-v1.1.apk", release.apkDownloadUrl)
+        assertEquals("https://example.com/RevBackup-v1.1.apk.sha256", release.sha256DownloadUrl)
         assertEquals(12345678L, release.apkSizeBytes)
+    }
+
+    @Test
+    fun parseSha256TextExtractsValidDigestOnly() {
+        val digest = "a".repeat(64)
+        assertEquals(digest, AppUpdateManager.parseSha256Text("$digest  RevBackup-v1.1.apk\n"))
+        assertEquals(null, AppUpdateManager.parseSha256Text("not-a-sha256-digest"))
+    }
+
+    @Test
+    fun validateHttpsUrlRejectsInsecureSchemes() {
+        val ok = AppUpdateManager.validateHttpsUrl("https://github.com/iArshman/RevBackup/releases/latest")
+        assertEquals("https", ok.protocol)
+
+        val rejected = listOf(
+            "http://github.com/iArshman/RevBackup/releases/latest.apk",
+            "file:///data/local/tmp/evil.apk",
+            "javascript:alert(1)"
+        )
+        rejected.forEach { bad ->
+            var threw = false
+            try {
+                AppUpdateManager.validateHttpsUrl(bad)
+            } catch (_: SecurityException) {
+                threw = true
+            }
+            assertTrue("Expected SecurityException for $bad", threw)
+        }
     }
 }

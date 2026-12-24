@@ -60,9 +60,7 @@ import com.revbackup.app.ui.theme.LocalIsM3Expressive
 import com.revbackup.app.ui.theme.ThemePreference
 import com.revbackup.app.ui.theme.RevBackupTheme
 import com.revbackup.app.ui.theme.emphasizedTypography
-import com.revbackup.app.ui.viewmodel.AppFilter
-import com.revbackup.app.ui.viewmodel.AppsScreenMode
-import com.revbackup.app.ui.viewmodel.RevBackupViewModel
+import com.revbackup.app.ui.viewmodel.*
 
 private enum class ActiveSubScreen {
     APPS,

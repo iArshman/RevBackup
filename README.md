@@ -156,7 +156,7 @@ RevBackup/
 
 ## License &amp; Privacy
 
-RevBackup is open-source software built with Kotlin and Jetpack Compose. See [`LICENSE`](LICENSE) for licensing details.
+RevBackup is free and open-source software licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [`LICENSE`](LICENSE) for full terms.
 
 Your backups stay strictly on your device — no telemetry, no accounts required, and no third-party servers.
 

@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.revbackup.app.BuildConfig
 import com.revbackup.app.RevFeatureFlags
+import com.revbackup.core.privilege.SecurityValidators
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -28,7 +29,8 @@ data class AppReleaseInfo(
     val publishedAt: String,
     val apkName: String?,
     val apkDownloadUrl: String?,
-    val apkSizeBytes: Long
+    val apkSizeBytes: Long,
+    val sha256DownloadUrl: String? = null
 )
 
 sealed interface AppUpdateUiState {
@@ -153,6 +155,18 @@ object AppUpdateManager {
                 }
             }
         }
+        val shaAssets = buildList {
+            for (i in 0 until assets.length()) {
+                val item = assets.optJSONObject(i) ?: continue
+                val name = item.optString("name", "").trim()
+                val url = item.optString("browser_download_url", "").trim()
+                if ((name.endsWith(".sha256", ignoreCase = true) ||
+                        name.endsWith(".sha256sum", ignoreCase = true)) && url.isNotBlank()
+                ) {
+                    add(name to url)
+                }
+            }
+        }
 
         val chosen = if (preferCloudAsset) {
             apkAssets.firstOrNull { it.first.contains("cloud", ignoreCase = true) }
@@ -160,6 +174,12 @@ object AppUpdateManager {
         } else {
             apkAssets.firstOrNull { !it.first.contains("cloud", ignoreCase = true) }
                 ?: apkAssets.firstOrNull()
+        }
+        val chosenShaUrl = chosen?.first?.let { apkName ->
+            shaAssets.firstOrNull { it.first.equals("$apkName.sha256", ignoreCase = true) }?.second
+                ?: shaAssets.firstOrNull { it.first.equals("$apkName.sha256sum", ignoreCase = true) }?.second
+                ?: shaAssets.firstOrNull { it.first.startsWith(apkName.removeSuffix(".apk"), ignoreCase = true) }?.second
+                ?: shaAssets.singleOrNull()?.second
         }
 
         return AppReleaseInfo(
@@ -171,7 +191,8 @@ object AppUpdateManager {
             publishedAt = publishedAt,
             apkName = chosen?.first,
             apkDownloadUrl = chosen?.second,
-            apkSizeBytes = chosen?.third ?: 0L
+            apkSizeBytes = chosen?.third ?: 0L,
+            sha256DownloadUrl = chosenShaUrl
         )
     }
 
@@ -224,6 +245,13 @@ object AppUpdateManager {
                     output.flush()
                 }
             }
+            if (!release.sha256DownloadUrl.isNullOrBlank()) {
+                val expectedSha = fetchExpectedSha256(release.sha256DownloadUrl)
+                    ?: throw SecurityException("Unable to verify release SHA-256 checksum.")
+                if (!SecurityValidators.verifySha256(tempFile, expectedSha)) {
+                    throw SecurityException("Downloaded APK failed SHA-256 checksum verification.")
+                }
+            }
             if (targetFile.exists()) targetFile.delete()
             if (!tempFile.renameTo(targetFile)) {
                 tempFile.copyTo(targetFile, overwrite = true)
@@ -239,10 +267,39 @@ object AppUpdateManager {
         }
     }
 
+    internal fun validateHttpsUrl(rawUrl: String): URL {
+        val parsed = runCatching { URL(rawUrl.trim()) }.getOrNull()
+            ?: throw SecurityException("Invalid update URL.")
+        if (!parsed.protocol.equals("https", ignoreCase = true) || parsed.host.isNullOrBlank()) {
+            throw SecurityException("Update download URL must use HTTPS.")
+        }
+        return parsed
+    }
+
+    internal fun parseSha256Text(raw: String): String? =
+        Regex("\\b([a-fA-F0-9]{64})\\b").find(raw)?.groupValues?.getOrNull(1)?.lowercase()
+
+    private fun fetchExpectedSha256(shaUrl: String): String? {
+        var shaConn: HttpURLConnection? = null
+        return try {
+            shaConn = openFollowingRedirects(shaUrl)
+            if (shaConn.responseCode !in 200..299) return null
+            val bytes = shaConn.inputStream.use { input ->
+                val buf = ByteArray(4096)
+                val read = input.read(buf)
+                if (read <= 0) "" else String(buf, 0, read, Charsets.UTF_8)
+            }
+            parseSha256Text(bytes)
+        } finally {
+            shaConn?.disconnect()
+        }
+    }
+
     private fun openFollowingRedirects(initialUrl: String): HttpURLConnection {
-        var currentUrl = initialUrl
+        var currentUrl = validateHttpsUrl(initialUrl).toString()
         repeat(6) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val validated = validateHttpsUrl(currentUrl)
+            val conn = (validated.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 20_000
                 readTimeout = 30_000
@@ -255,7 +312,7 @@ object AppUpdateManager {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (loc.isNullOrBlank()) throw IllegalStateException("Redirect missing Location header.")
-                currentUrl = URL(URL(currentUrl), loc).toString()
+                currentUrl = validateHttpsUrl(URL(validated, loc).toString()).toString()
             } else {
                 return conn
             }

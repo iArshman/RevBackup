@@ -12,6 +12,7 @@ import com.revbackup.core.model.RootBackend
 import com.revbackup.core.privilege.PrivilegeAccessPreference
 import com.revbackup.core.privilege.PrivilegeManager
 import com.revbackup.core.privilege.RootShell
+import com.revbackup.core.privilege.SecurityValidators
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -43,9 +44,9 @@ class ApkBundleImporter(
         val stageRoot = context.externalCacheDir ?: context.cacheDir
         val stageDir = File(stageRoot, "apk_bundle_${System.currentTimeMillis()}").apply { mkdirs() }
         try {
-            val fileName = resolveDisplayName(uri) ?: "package.apk"
+            val fileName = sanitizeImportedFileName(resolveDisplayName(uri))
             onProgress(10, "reading", fileName)
-            val stagedFile = File(stageDir, fileName)
+            val stagedFile = SecurityValidators.requirePathUnderTarget(stageDir, fileName)
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(stagedFile).use { output ->
                     input.copyTo(output, 64 * 1024)
@@ -77,13 +78,13 @@ class ApkBundleImporter(
             val installMsg = installApksPreferSilent(detectedPkg, validApks, onProgress).getOrThrow()
 
             var obbRestored = 0
-            if (obbSourceDir != null && obbSourceDir.exists()) {
+            if (obbSourceDir != null && obbSourceDir.exists() && isValidObbPackage(detectedPkg)) {
                 val targetObb = File(Environment.getExternalStorageDirectory(), "Android/obb/$detectedPkg")
                 runCatching {
                     targetObb.mkdirs()
                     obbSourceDir.walkTopDown().filter { it.isFile }.forEach { f ->
                         val rel = f.relativeTo(obbSourceDir).path
-                        val dest = File(targetObb, rel)
+                        val dest = SecurityValidators.requirePathUnderTarget(targetObb, rel)
                         dest.parentFile?.mkdirs()
                         f.copyTo(dest, overwrite = true)
                         obbRestored++
@@ -112,17 +113,18 @@ class ApkBundleImporter(
         if (lower.endsWith(".apks") || lower.endsWith(".apkm") || lower.endsWith(".xapk") || lower.endsWith(".zip")) {
             onProgress(20, "extracting", fileName)
             val extractDir = File(stageDir, "unpacked").apply { mkdirs() }
-            val canonicalRoot = extractDir.canonicalPath + File.separator
             val apkFiles = mutableListOf<File>()
             val obbFiles = mutableListOf<File>()
 
             ZipInputStream(BufferedInputStream(stagedFile.inputStream())).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
-                    val name = entry.name
-                    if (!entry.isDirectory && !name.contains("..") && !name.startsWith("/")) {
-                        val out = File(extractDir, name)
-                        if (out.canonicalPath.startsWith(canonicalRoot)) {
+                    val safeRel = if (entry.isDirectory) null else SecurityValidators.sanitizeArchiveEntry(entry.name)
+                    if (safeRel != null) {
+                        val out = runCatching {
+                            SecurityValidators.requirePathUnderTarget(extractDir, safeRel)
+                        }.getOrNull()
+                        if (out != null) {
                             out.parentFile?.mkdirs()
                             FileOutputStream(out).use { zis.copyTo(it, 64 * 1024) }
                             when {
@@ -152,12 +154,13 @@ class ApkBundleImporter(
             val installMsg = installApksPreferSilent(pkg, orderedApks, onProgress).getOrThrow()
 
             var obbCopied = 0
-            if (obbFiles.isNotEmpty() && pkg.contains('.')) {
+            if (obbFiles.isNotEmpty() && isValidObbPackage(pkg)) {
                 val obbTargetDir = File(Environment.getExternalStorageDirectory(), "Android/obb/$pkg")
                 runCatching {
                     obbTargetDir.mkdirs()
                     obbFiles.forEach { obb ->
-                        obb.copyTo(File(obbTargetDir, obb.name), overwrite = true)
+                        val dest = SecurityValidators.requirePathUnderTarget(obbTargetDir, obb.name)
+                        obb.copyTo(dest, overwrite = true)
                         obbCopied++
                     }
                 }
@@ -342,4 +345,24 @@ class ApkBundleImporter(
             if (c.moveToFirst()) c.getString(0) else null
         } ?: uri.lastPathSegment?.substringAfterLast('/')
     }.getOrNull()
+
+    companion object {
+        internal fun sanitizeImportedFileName(raw: String?): String {
+            val trimmed = raw?.replace('\u0000', ' ')?.trim().orEmpty()
+            val base = trimmed.replace('\\', '/').substringAfterLast('/').trim()
+            val sanitized = base.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            if (sanitized.isBlank() ||
+                sanitized == "." ||
+                sanitized == ".." ||
+                sanitized.contains("..") ||
+                sanitized.startsWith('.')
+            ) {
+                return "package.apk"
+            }
+            return sanitized
+        }
+
+        internal fun isValidObbPackage(pkg: String): Boolean =
+            SecurityValidators.isValidPackageName(pkg.trim())
+    }
 }

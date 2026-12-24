@@ -3,7 +3,9 @@ package com.revbackup.core
 import android.content.pm.PackageInstaller
 import android.system.OsConstants
 import com.revbackup.core.daemon.RevDaemonBinderFastOps
+import com.revbackup.core.installer.ApkBundleImporter
 import com.revbackup.core.installer.PackageInstallerErrorMapper
+import com.revbackup.core.privilege.SecurityValidators
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,5 +87,26 @@ class PackageInstallerStagingTest {
         )
         assertTrue(mapped.contains("APK archive could not be parsed"))
         assertTrue(mapped.contains("INSTALL_PARSE_FAILED_NOT_APK"))
+    }
+
+    @Test
+    fun `untrusted display names cannot escape staging directory`() {
+        assertEquals("evil.apk", ApkBundleImporter.sanitizeImportedFileName("../../evil.apk"))
+        assertEquals("payload.apks", ApkBundleImporter.sanitizeImportedFileName("..\\..\\dir\\payload.apks"))
+        assertEquals("package.apk", ApkBundleImporter.sanitizeImportedFileName(".."))
+        assertEquals("package.apk", ApkBundleImporter.sanitizeImportedFileName("."))
+        assertEquals("package.apk", ApkBundleImporter.sanitizeImportedFileName(".hidden.apk"))
+        assertEquals("package.apk", ApkBundleImporter.sanitizeImportedFileName("bad..name.apk"))
+        assertEquals("package.apk", ApkBundleImporter.sanitizeImportedFileName("   \u0000  "))
+        assertEquals("RevBackup_v1.0.2.apk", ApkBundleImporter.sanitizeImportedFileName("RevBackup v1.0.2.apk"))
+    }
+
+    @Test
+    fun `obb destination rejects non package names and traversal`() {
+        assertTrue(ApkBundleImporter.isValidObbPackage("com.example.game"))
+        assertFalse(ApkBundleImporter.isValidObbPackage(".."))
+        assertFalse(ApkBundleImporter.isValidObbPackage("a.b/../c"))
+        assertFalse(ApkBundleImporter.isValidObbPackage("game_bundle"))
+        assertFalse(SecurityValidators.isValidPackageName(".."))
     }
 }

@@ -1,0 +1,59 @@
+name: CI Tests
+
+on:
+  push:
+    branches: [ main, dev ]
+  pull_request:
+    branches: [ main, dev ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure environment files exist
+        run: |
+          touch .env.example
+          touch .env
+
+      - name: Cache Robolectric SDK jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.robolectric-cache
+          key: robolectric-sdk36-16-robolectric-13921718-i7
+
+      - name: Pre-fetch Robolectric SDK 36 jar
+        run: |
+          ROBO_DIR="$HOME/.robolectric-cache"
+          ROBO_JAR="$ROBO_DIR/android-all-instrumented-16-robolectric-13921718-i7.jar"
+          mkdir -p "$ROBO_DIR"
+          if [ ! -s "$ROBO_JAR" ]; then
+            TMP_JAR="${ROBO_JAR}.tmp"
+            PRIMARY="https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar"
+            FALLBACK="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar"
+            curl -fSL --retry 5 --retry-delay 3 --retry-all-errors "$PRIMARY" -o "$TMP_JAR" \
+              || curl -fSL --retry 5 --retry-delay 3 --retry-all-errors "$FALLBACK" -o "$TMP_JAR"
+            mv "$TMP_JAR" "$ROBO_JAR"
+          fi
+
+      - name: Run Unit & Robolectric Tests
+        run: |
+          chmod +x ./gradlew
+          ROBOLECTRIC_DEPENDENCY_DIR="$HOME/.robolectric-cache" \
+            ./gradlew :revcore:testDebugUnitTest :app:testDebugUnitTest -PREVBACKUP_CHANNEL=stable --no-daemon --no-configuration-cache
