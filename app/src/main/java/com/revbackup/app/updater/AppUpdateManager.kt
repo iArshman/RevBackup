@@ -96,11 +96,11 @@ object AppUpdateManager {
                 val errBody = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull()
                 conn.disconnect()
                 val detail = when (code) {
-                    403 -> "GitHub API rate limit reached. Try again later."
-                    else -> "GitHub returned HTTP $code"
+                    403 -> "Too many update checks right now. Try again later."
+                    else -> "Could not check for updates (HTTP $code)."
                 }
                 return@withContext AppUpdateUiState.Error(
-                    message = if (!errBody.isNullOrBlank() && code != 403) detail else detail
+                    message = detail
                 )
             }
             val body = conn.inputStream.bufferedReader().use { it.readText() }

@@ -614,7 +614,10 @@ fun SettingsScreen(
                     },
                     onClick = {
                         showAppUpdateDialog = true
-                        if (appUpdateState is AppUpdateUiState.Idle || appUpdateState is AppUpdateUiState.Error) {
+                        if (appUpdateState is AppUpdateUiState.Idle ||
+                            appUpdateState is AppUpdateUiState.Error ||
+                            appUpdateState is AppUpdateUiState.UpToDate
+                        ) {
                             onCheckAppUpdate()
                         }
                     },
@@ -979,12 +982,7 @@ fun SettingsScreen(
             onCheck = onCheckAppUpdate,
             onDownload = onDownloadAppUpdate,
             onCancelDownload = onCancelAppUpdateDownload,
-            onInstall = onInstallDownloadedUpdate,
-            onOpenUrl = { url ->
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                }
-            }
+            onInstall = onInstallDownloadedUpdate
         )
     }
 
@@ -998,8 +996,7 @@ private fun NativeAppUpdateDialog(
     onCheck: () -> Unit,
     onDownload: (AppReleaseInfo) -> Unit,
     onCancelDownload: () -> Unit,
-    onInstall: (File) -> Unit,
-    onOpenUrl: (String) -> Unit
+    onInstall: (File) -> Unit
 ) {
     val vault = LocalVaultColors.current
     val currentVersion = BuildConfig.VERSION_NAME
@@ -1052,7 +1049,7 @@ private fun NativeAppUpdateDialog(
                 when (state) {
                     is AppUpdateUiState.Idle -> {
                         Text(
-                            text = "Installed version: v$currentVersion\nChecks GitHub releases for iArshman/RevBackup.",
+                            text = "Installed version: v$currentVersion",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1064,7 +1061,7 @@ private fun NativeAppUpdateDialog(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
                             Text(
-                                text = "Checking iArshman/RevBackup releases...",
+                                text = "Checking for updates...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1072,7 +1069,7 @@ private fun NativeAppUpdateDialog(
                     }
                     is AppUpdateUiState.UpToDate -> {
                         Text(
-                            text = "RevBackup v${state.currentVersion} is the latest release available.",
+                            text = "RevBackup v${state.currentVersion} is up to date.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1161,48 +1158,41 @@ private fun NativeAppUpdateDialog(
                 }
             }
         },
-        dismissButton = {
-            when (state) {
-                is AppUpdateUiState.Downloading -> {
-                    TextButton(onClick = onCancelDownload) { Text("Cancel") }
-                }
-                is AppUpdateUiState.UpdateAvailable -> {
-                    TextButton(onClick = { onOpenUrl(state.release.htmlUrl) }) { Text("GitHub") }
-                }
-                is AppUpdateUiState.UpToDate -> {
-                    TextButton(onClick = { onOpenUrl(state.htmlUrl) }) { Text("Releases") }
-                }
-                is AppUpdateUiState.Error -> {
-                    TextButton(onClick = { onOpenUrl(state.releaseUrl) }) { Text("GitHub") }
-                }
-                else -> {
-                    TextButton(onClick = onDismiss) { Text("Close") }
-                }
-            }
+        dismissButton = when (state) {
+            is AppUpdateUiState.Idle, is AppUpdateUiState.Error -> ({
+                TextButton(onClick = onDismiss) { Text("Close") }
+            })
+            is AppUpdateUiState.UpdateAvailable, is AppUpdateUiState.ReadyToInstall -> ({
+                TextButton(onClick = onDismiss) { Text("Later") }
+            })
+            is AppUpdateUiState.Downloading -> ({
+                TextButton(onClick = onCancelDownload) { Text("Cancel") }
+            })
+            else -> null
         },
         confirmButton = {
             when (state) {
-                is AppUpdateUiState.Idle, is AppUpdateUiState.Error -> {
+                is AppUpdateUiState.Idle -> {
                     Button(onClick = onCheck) { Text("Check") }
                 }
+                is AppUpdateUiState.Error -> {
+                    Button(onClick = onCheck) { Text("Retry") }
+                }
                 is AppUpdateUiState.Checking -> {
-                    TextButton(onClick = onDismiss) { Text("Hide") }
+                    TextButton(onClick = onDismiss) { Text("Close") }
                 }
                 is AppUpdateUiState.UpToDate -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onCheck) { Text("Recheck") }
-                        Button(onClick = onDismiss) { Text("Done") }
-                    }
+                    Button(onClick = onDismiss) { Text("OK") }
                 }
                 is AppUpdateUiState.UpdateAvailable -> {
                     if (state.release.apkDownloadUrl != null) {
                         Button(onClick = { onDownload(state.release) }) { Text("Download & install") }
                     } else {
-                        Button(onClick = { onOpenUrl(state.release.htmlUrl) }) { Text("Open release") }
+                        Button(onClick = onDismiss) { Text("OK") }
                     }
                 }
                 is AppUpdateUiState.Downloading -> {
-                    TextButton(onClick = onDismiss) { Text("Background") }
+                    TextButton(onClick = onDismiss) { Text("Hide") }
                 }
                 is AppUpdateUiState.ReadyToInstall -> {
                     Button(onClick = { onInstall(state.apkFile) }) { Text("Install") }

@@ -615,24 +615,24 @@ fun SetupWizardScreen(
                     val bounceOffset = 42f * scale * bgBounce.value
 
                     val topRing = buildWavyRingPath(
-                        cx = size.width - (60f * scale),
-                        cy = (112f * scale) - bounceOffset,
-                        radius = 162f * scale,
-                        amplitude = (8f + 3.5f * bgBounce.value) * scale,
+                        cx = size.width + (48f * scale),
+                        cy = (68f * scale) - bounceOffset,
+                        radius = 132f * scale,
+                        amplitude = (7.5f + 3.5f * bgBounce.value) * scale,
                         ripples = 12
                     )
                     val topInnerRing = buildWavyRingPath(
-                        cx = size.width - (60f * scale),
-                        cy = (112f * scale) - bounceOffset,
-                        radius = 108f * scale,
+                        cx = size.width + (48f * scale),
+                        cy = (68f * scale) - bounceOffset,
+                        radius = 88f * scale,
                         amplitude = (5f + 2f * bgBounce.value) * scale,
                         ripples = 10
                     )
                     val bottomRing = buildWavyRingPath(
-                        cx = 135f * scale,
-                        cy = size.height - (210f * scale) + bounceOffset,
-                        radius = 276f * scale,
-                        amplitude = (12f + 4f * bgBounce.value) * scale,
+                        cx = 42f * scale,
+                        cy = size.height - (185f * scale) + bounceOffset,
+                        radius = 232f * scale,
+                        amplitude = (10f + 4f * bgBounce.value) * scale,
                         ripples = 14,
                         startAngleDeg = 180f,
                         sweepAngleDeg = 180f,
@@ -648,9 +648,9 @@ fun SetupWizardScreen(
                         join = StrokeJoin.Round,
                         cap = StrokeCap.Round
                     )
-                    drawPath(path = topRing, color = primaryColor.copy(alpha = 0.45f), style = outerStroke)
-                    drawPath(path = topInnerRing, color = secondaryColor.copy(alpha = 0.25f), style = innerStroke)
-                    drawPath(path = bottomRing, color = primaryColor.copy(alpha = 0.36f), style = outerStroke)
+                    drawPath(path = topRing, color = primaryColor.copy(alpha = 0.36f), style = outerStroke)
+                    drawPath(path = topInnerRing, color = secondaryColor.copy(alpha = 0.22f), style = innerStroke)
+                    drawPath(path = bottomRing, color = primaryColor.copy(alpha = 0.28f), style = outerStroke)
                 }
             }
         }
@@ -726,16 +726,21 @@ fun SetupWizardScreen(
                         .alpha(progressAlpha),
                     contentAlignment = Alignment.Center
                 ) {
-                    LinearProgressIndicator(
-                        progress = { rawProgress },
+                    M3ExpressiveWavyLinearProgress(
+                        progress = rawProgress,
+                        color = cs.primary,
+                        trackColor = cs.surfaceContainerHighest,
+                        strokeWidth = 4.dp,
+                        amplitude = 3.2.dp,
+                        wavelength = 32.dp,
+                        showStopIndicator = true,
+                        animated = progressAlpha > 0.01f,
+                        flattenAtEnds = false,
                         modifier = Modifier
                             .widthIn(max = 560.dp)
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp)
-                            .height(5.dp)
-                            .clip(CircleShape),
-                        color = cs.primary,
-                        trackColor = cs.surfaceContainerHighest
+                            .testTag("onboarding_step_progress")
                     )
                 }
             }
@@ -1024,7 +1029,6 @@ private fun SetupWelcomePage(
     onBackgroundTap: () -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
-    val editionLabel = "Backup & Restore"
 
     Box(
         modifier = Modifier
@@ -1064,37 +1068,18 @@ private fun SetupWelcomePage(
 
             Spacer(Modifier.height(12.dp))
 
-            // Connected asymmetric version + mode pill (no theme switcher)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = CircleShape,
+                color = cs.surfaceContainerHigh
             ) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
-                    color = cs.surfaceContainerHigh
-                ) {
-                    Text(
-                        text = "v${BuildConfig.VERSION_NAME}",
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = DisplayFontFamily,
-                        color = cs.onSurfaceVariant
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp),
-                    color = cs.primaryContainer
-                ) {
-                    Text(
-                        text = editionLabel,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = DisplayFontFamily,
-                        color = cs.onPrimaryContainer
-                    )
-                }
+                Text(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = DisplayFontFamily,
+                    color = cs.onSurfaceVariant
+                )
             }
 
             Spacer(Modifier.height(22.dp))

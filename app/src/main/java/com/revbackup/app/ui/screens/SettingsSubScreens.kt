@@ -490,10 +490,11 @@ fun UpdatesAboutScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -521,7 +522,8 @@ fun UpdatesAboutScreen(
                             StatusPill(
                                 text = "v$versionName",
                                 color = vault.onVerifiedContainer,
-                                containerColor = vault.verifiedContainer
+                                containerColor = vault.verifiedContainer,
+                                modifier = Modifier.testTag("about_version_pill")
                             )
                         }
                         Text(

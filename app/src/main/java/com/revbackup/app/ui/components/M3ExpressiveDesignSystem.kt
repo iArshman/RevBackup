@@ -411,7 +411,8 @@ fun M3ExpressiveWavyLinearProgress(
     amplitude: Dp = 3.dp,
     wavelength: Dp = if (progress == null) 20.dp else 40.dp,
     showStopIndicator: Boolean = true,
-    animated: Boolean = true
+    animated: Boolean = true,
+    flattenAtEnds: Boolean = true
 ) {
     val budget = LocalMotionBudget.current
     val scheme = LocalRevMotionScheme.current
@@ -426,7 +427,8 @@ fun M3ExpressiveWavyLinearProgress(
     // Authentic M3 Expressive behavior: wave flattens smoothly at 0% and 100%
     val targetAmpFraction = when {
         isIndeterminate -> 1f
-        clampedTarget <= 0.01f || clampedTarget >= 0.99f -> 0f
+        clampedTarget <= 0.01f -> 0f
+        flattenAtEnds && clampedTarget >= 0.99f -> 0f
         else -> 1f
     }
     val ampFraction by animateFloatAsState(
