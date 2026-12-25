@@ -35,4 +35,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "RevBackup"
 
-include(":app", ":revcore")
+include(
+  ":app",
+  ":crypto",
+  ":engine"
+)

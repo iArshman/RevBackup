@@ -17,14 +17,21 @@ import com.revbackup.core.api.*
 import com.revbackup.core.installer.InstallResultBus
 import com.revbackup.core.model.*
 import com.revbackup.core.privilege.PrivilegeManager
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import javax.inject.Inject
 
-class RevBackupViewModel(application: Application) : AndroidViewModel(application) {
+@HiltViewModel
+class RevBackupViewModel @Inject constructor(
+    application: Application,
+    internal val prefsRepo: AppPreferencesRepository,
+    val engine: RevEngine
+) : AndroidViewModel(application) {
 
     /** Launch that logs instead of crashing the app on an unexpected exception. */
     internal fun safeLaunch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) =
@@ -34,12 +41,6 @@ class RevBackupViewModel(application: Application) : AndroidViewModel(applicatio
             },
             block = block
         )
-
-    internal val prefsRepo = AppPreferencesRepository(application.applicationContext)
-    val engine: RevEngine = AppEngineEnvironmentFactory.getSharedEngine(
-        application.applicationContext,
-        prefsRepo
-    )
 
     val overview: StateFlow<EnvironmentOverview> = engine.overview
     val activeOps: StateFlow<List<OperationProgress>> = engine.observeProgress()

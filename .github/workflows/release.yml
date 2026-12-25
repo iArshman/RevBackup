@@ -25,11 +25,6 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure environment files exist
-        run: |
-          touch .env.example
-          touch .env
-
       - name: Decode or generate release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -72,7 +67,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           ROBOLECTRIC_DEPENDENCY_DIR="$HOME/.robolectric-cache" \
-            ./gradlew :revcore:testDebugUnitTest :app:testDebugUnitTest -PREVBACKUP_CHANNEL=stable --no-daemon --no-configuration-cache
+            ./gradlew :engine:testDebugUnitTest :app:testDebugUnitTest -PREVBACKUP_CHANNEL=stable --no-daemon --no-configuration-cache
 
       - name: Build signed Release APK
         env:

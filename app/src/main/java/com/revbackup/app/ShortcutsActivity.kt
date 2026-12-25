@@ -72,7 +72,7 @@ class ShortcutsActivity : ComponentActivity() {
             }
             KIND_QUICK_ACTION -> {
                 val isExecutableQuickAction =
-                    com.revbackup.core.engine.RevQuickActionsEngine.resolveAppQuickActionId(targetId) != null ||
+                    com.revbackup.core.engine.common.RevQuickActionsEngine.resolveAppQuickActionId(targetId) != null ||
                         targetId.trim().uppercase().startsWith("ID_")
                 if (isExecutableQuickAction) {
                     Toast.makeText(applicationContext, "Starting $label…", Toast.LENGTH_SHORT).show()

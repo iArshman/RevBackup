@@ -27,11 +27,6 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure environment files exist
-        run: |
-          touch .env.example
-          touch .env
-
       - name: Cache Robolectric SDK jars
         uses: actions/cache@v4
         with:
@@ -52,8 +47,14 @@ jobs:
             mv "$TMP_JAR" "$ROBO_JAR"
           fi
 
-      - name: Run Unit & Robolectric Tests
+      - name: Run Unit & Robolectric Tests (Local / Stable Channel)
         run: |
           chmod +x ./gradlew
           ROBOLECTRIC_DEPENDENCY_DIR="$HOME/.robolectric-cache" \
-            ./gradlew :revcore:testDebugUnitTest :app:testDebugUnitTest -PREVBACKUP_CHANNEL=stable --no-daemon --no-configuration-cache
+            ./gradlew :engine:testDebugUnitTest -PREVBACKUP_CHANNEL=stable --no-daemon --no-configuration-cache
+          ROBOLECTRIC_DEPENDENCY_DIR="$HOME/.robolectric-cache" \
+            ./gradlew :app:testDebugUnitTest -PREVBACKUP_CHANNEL=stable --no-daemon --no-configuration-cache
+
+      - name: Verify Default Beta Channel Multi-Module Compilation
+        run: |
+          ./gradlew :app:compileDebugKotlin --no-daemon --no-configuration-cache

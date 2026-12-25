@@ -4,8 +4,12 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
-  alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+  alias(libs.plugins.hilt)
+}
+
+configurations.configureEach {
+  resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:${libs.versions.kotlin.get()}")
 }
 
 val rawChannel = (project.findProperty("REVBACKUP_CHANNEL") as? String)
@@ -125,14 +129,6 @@ if (enableCloud) {
   }
 }
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
-}
-
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
 // Some unused dependencies are commented out below instead of being removed.
@@ -163,8 +159,12 @@ dependencies {
   if (enableCloud) {
     implementation(libs.androidx.browser)
   }
-  implementation(project(":revcore"))
-  implementation("com.github.luben:zstd-jni:1.5.6-8@aar")
+  implementation(project(":crypto"))
+  implementation(project(":engine"))
+  implementation(libs.hilt.android)
+  implementation(libs.androidx.hilt.navigation.compose)
+  ksp(libs.hilt.compiler)
+  implementation("com.github.luben:zstd-jni:${libs.versions.zstdJni.get()}@aar")
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
   // implementation(libs.androidx.room.ktx)

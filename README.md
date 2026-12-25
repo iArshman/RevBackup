@@ -149,7 +149,7 @@ RevBackup/
 ./gradlew :app:assembleDebug
 
 # Run unit tests
-./gradlew :revcore:testDebugUnitTest :app:testDebugUnitTest
+./gradlew :engine:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 ---

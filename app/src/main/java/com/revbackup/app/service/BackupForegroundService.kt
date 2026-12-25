@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 import androidx.core.app.NotificationCompat
 import com.revbackup.app.MainActivity
 import com.revbackup.app.R
-import com.revbackup.core.engine.DataSyncFgsRuntimeLedger
+import com.revbackup.core.engine.common.DataSyncFgsRuntimeLedger
 import com.revbackup.core.model.OperationProgress
 import java.io.File
 

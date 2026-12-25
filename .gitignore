@@ -6,7 +6,10 @@ local.properties
 .DS_Store
 /build/
 /app/build/
-/revcore/build/
+/engine/build/
+/crypto/build/
+/core/build/
+/features/build/
 captures
 .externalNativeBuild
 .cxx
@@ -20,11 +23,11 @@ my-upload-key.jks
 *.aab
 
 # Local SBA sample binaries (never commit real app archives)
-revcore/src/test/resources/*_samples/*.app
-revcore/src/test/resources/*_samples/*.dat
-revcore/src/test/resources/*_samples/*.extdat
-revcore/src/test/resources/*_samples/*.exp
-revcore/src/test/resources/*_samples/*.med
-revcore/src/test/resources/*_samples/*.splits
-revcore/src/test/resources/*_samples/*.libs
-revcore/src/test/resources/*_samples/*.extra
+engine/src/test/resources/*_samples/*.app
+engine/src/test/resources/*_samples/*.dat
+engine/src/test/resources/*_samples/*.extdat
+engine/src/test/resources/*_samples/*.exp
+engine/src/test/resources/*_samples/*.med
+engine/src/test/resources/*_samples/*.splits
+engine/src/test/resources/*_samples/*.libs
+engine/src/test/resources/*_samples/*.extra

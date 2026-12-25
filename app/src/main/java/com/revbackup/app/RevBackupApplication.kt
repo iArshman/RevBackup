@@ -4,20 +4,31 @@ import android.app.Application
 import android.os.Build
 import android.util.Log
 import com.topjohnwu.superuser.Shell
+import dagger.hilt.android.HiltAndroidApp
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Application entry point ensuring:
- * 1. libsu Shell & RootService bind with [Shell.FLAG_MOUNT_MASTER] so Android 11+ / KernelSU
- *    mount-namespace isolation never hides /data/user/0/<pkg> or /data/media/0.
- * 2. An idempotent process-wide uncaught exception recorder writes the latest stack trace to
- *    `filesDir/last_crash.txt` so [MainActivity] can show a non-looping crash recovery screen.
- */
+@HiltAndroidApp
 class RevBackupApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        RevFeatureFlags.configure(
+            cloudEnabled = BuildConfig.ENABLE_CLOUD,
+            channel = BuildConfig.RELEASE_CHANNEL,
+            versionName = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            bundledRclone = BuildConfig.BUNDLED_RCLONE
+        )
+        RevPlatformBridge.registerPinShortcutHandler { context, shortcutId, shortLabel, kind, targetId ->
+            ShortcutsActivity.requestPinShortcut(
+                context = context,
+                shortcutId = shortcutId,
+                shortLabel = shortLabel,
+                kind = kind,
+                targetId = targetId
+            )
+        }
         installCrashRecorderIfNeeded()
     }
 
