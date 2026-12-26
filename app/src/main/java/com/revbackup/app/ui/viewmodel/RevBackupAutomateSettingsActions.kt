@@ -166,12 +166,28 @@ fun RevBackupViewModel.checkModuleUpdate() {
 }
 
 fun RevBackupViewModel.checkAppUpdate() {
+    _autoUpdatePopupPending.value = false
     if (_appUpdateState.value is AppUpdateUiState.Checking || _appUpdateState.value is AppUpdateUiState.Downloading) return
     safeLaunch {
         _appUpdateState.value = AppUpdateUiState.Checking
         val result = AppUpdateManager.checkForUpdate()
         _appUpdateState.value = result
     }
+}
+
+fun RevBackupViewModel.checkAppUpdateSilently() {
+    if (_appUpdateState.value !is AppUpdateUiState.Idle) return
+    safeLaunch {
+        val result = runCatching { AppUpdateManager.checkForUpdate() }.getOrNull()
+        if (result is AppUpdateUiState.UpdateAvailable) {
+            _appUpdateState.value = result
+            _autoUpdatePopupPending.value = true
+        }
+    }
+}
+
+fun RevBackupViewModel.dismissAutoUpdatePopup() {
+    _autoUpdatePopupPending.value = false
 }
 
 fun RevBackupViewModel.downloadAppUpdate(release: AppReleaseInfo) {

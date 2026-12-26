@@ -92,6 +92,8 @@ class RevBackupViewModel @Inject constructor(
 
     internal val _appUpdateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
     val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
+    internal val _autoUpdatePopupPending = MutableStateFlow(false)
+    val autoUpdatePopupPending: StateFlow<Boolean> = _autoUpdatePopupPending.asStateFlow()
     internal var appUpdateDownloadJob: Job? = null
 
     private val processedCompletedOpIds = HashSet<String>()

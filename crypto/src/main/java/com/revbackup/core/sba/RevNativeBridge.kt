@@ -87,6 +87,15 @@ object RevNativeBridge {
         progressHandle: Long
     ): Int
 
+    @JvmStatic external fun nativeExecAppProcessAsUid(
+        uid: Int,
+        gid: Int,
+        execPath: String,
+        argv: Array<String>,
+        envp: Array<String>,
+        timeoutSec: Int
+    ): String?
+
     fun readProgress(handle: Long): ProgressSnapshot {
         val raw = nativeReadProgress(handle)
         return ProgressSnapshot(

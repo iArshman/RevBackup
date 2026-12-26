@@ -162,8 +162,8 @@ static int should_exclude_rel(const char *rel, int exclude_cache) {
     if (strcmp(rel, "code_cache") == 0 || strncmp(rel, "code_cache/", 11) == 0) return 1;
     if (strcmp(rel, "lib") == 0 || strncmp(rel, "lib/", 4) == 0) return 1;
     if (exclude_cache && (strcmp(rel, "cache") == 0 || strncmp(rel, "cache/", 6) == 0)) return 1;
-    if (strncmp(rel, "shared_prefs/com.google.android.gms.", 36) == 0) return 1;
-    /* NOTE: no_backup is intentionally NOT excluded */
+    /* NOTE: shared_prefs/com.google.android.gms.* and no_backup are intentionally preserved
+     * (Swift Backup parity: apps like TextNow rely on GMS/Firebase appid & auth prefs). */
     return 0;
 }
 
@@ -1325,7 +1325,39 @@ static int er_read_plain(entry_reader_t *r, void *out, size_t len) {
     return 0;
 }
 
-static int ensure_dirs_open_at(int root_fd, const char *rel_dir, uid_t uid, gid_t gid, gid_t cache_gid, int keep_final_fd) {
+static void apply_live_selinux_fd(int fd, const char *ctx, ssize_t ctx_len) {
+    if (fd >= 0 && ctx && ctx_len > 0) {
+        fsetxattr(fd, "security.selinux", ctx, (size_t)ctx_len, 0);
+    }
+}
+
+static void apply_live_selinux_lpath(const char *root_dir, const char *rel, const char *ctx, ssize_t ctx_len) {
+    if (!root_dir || !rel || !ctx || ctx_len <= 0) return;
+    size_t flen = strlen(root_dir) + 1u + strlen(rel) + 1u;
+    char *full = (char *)malloc(flen);
+    if (!full) return;
+    snprintf(full, flen, "%s/%s", root_dir, rel);
+    lsetxattr(full, "security.selinux", ctx, (size_t)ctx_len, 0);
+    free(full);
+}
+
+static int is_private_app_data_root(const char *path) {
+    if (!path) return 0;
+    return (strncmp(path, "/data/user/", 11) == 0 ||
+            strncmp(path, "/data/user_de/", 14) == 0 ||
+            strncmp(path, "/data/data/", 11) == 0);
+}
+
+static int ensure_dirs_open_at(
+    int root_fd,
+    const char *rel_dir,
+    uid_t uid,
+    gid_t gid,
+    gid_t cache_gid,
+    const char *live_selinux,
+    ssize_t live_selinux_len,
+    int keep_final_fd
+) {
     char *copy = strdup(rel_dir);
     if (!copy) return -ENOMEM;
     int cur_fd = dup(root_fd);
@@ -1350,6 +1382,7 @@ static int ensure_dirs_open_at(int root_fd, const char *rel_dir, uid_t uid, gid_
             gid_t g = (cache_gid != (gid_t)-1 && (strcmp(tok, "cache") == 0 || strcmp(tok, "code_cache") == 0)) ? cache_gid : gid;
             fchown(next_fd, uid, g);
         }
+        apply_live_selinux_fd(next_fd, live_selinux, live_selinux_len);
         cur_fd = next_fd;
         tok = strtok_r(NULL, "/", &save);
     }
@@ -1360,10 +1393,20 @@ static int ensure_dirs_open_at(int root_fd, const char *rel_dir, uid_t uid, gid_
 }
 
 static int ensure_dirs_at(int root_fd, const char *rel_dir, uid_t uid, gid_t gid, gid_t cache_gid) {
-    return ensure_dirs_open_at(root_fd, rel_dir, uid, gid, cache_gid, 0);
+    return ensure_dirs_open_at(root_fd, rel_dir, uid, gid, cache_gid, NULL, -1, 0);
 }
 
-static int open_parent_dir_fd(int root_fd, const char *rel_path, char *out_base, size_t base_cap, uid_t uid, gid_t gid, gid_t cache_gid) {
+static int open_parent_dir_fd(
+    int root_fd,
+    const char *rel_path,
+    char *out_base,
+    size_t base_cap,
+    uid_t uid,
+    gid_t gid,
+    gid_t cache_gid,
+    const char *live_selinux,
+    ssize_t live_selinux_len
+) {
     const char *slash = strrchr(rel_path, '/');
     if (!slash) {
         snprintf(out_base, base_cap, "%s", rel_path);
@@ -1375,7 +1418,7 @@ static int open_parent_dir_fd(int root_fd, const char *rel_path, char *out_base,
     memcpy(dpath, rel_path, dlen);
     dpath[dlen] = '\0';
     snprintf(out_base, base_cap, "%s", slash + 1);
-    int pfd = ensure_dirs_open_at(root_fd, dpath, uid, gid, cache_gid, 1);
+    int pfd = ensure_dirs_open_at(root_fd, dpath, uid, gid, cache_gid, live_selinux, live_selinux_len, 1);
     free(dpath);
     return pfd;
 }
@@ -1885,12 +1928,42 @@ int sba_unpack_fd_to_trees(
             goto cleanup;
         }
 
-        mkdir(matched_target, 0755);
+        int created_troot = (mkdir(matched_target, 0700) == 0);
         int troot_fd = open(matched_target, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (troot_fd < 0) {
             rc = -errno;
             set_err(progress, rc, "Cannot open target directory");
             goto cleanup;
+        }
+        uid_t root_eff_uid = (target_uid >= 0) ? (uid_t)target_uid : (uid_t)-1;
+        gid_t root_eff_gid = (target_gid >= 0) ? (gid_t)target_gid : (gid_t)-1;
+        int priv_root = is_private_app_data_root(matched_target);
+        if (priv_root && root_eff_uid != (uid_t)-1 && root_eff_gid != (gid_t)-1) {
+            struct stat rst;
+            if (created_troot || (fstat(troot_fd, &rst) == 0 && rst.st_uid != root_eff_uid)) {
+                fchown(troot_fd, root_eff_uid, root_eff_gid);
+                fchmod(troot_fd, 0700);
+            }
+        }
+        /* Read the live installd-assigned SELinux label (including MCS categories) from troot_fd.
+         * When restore_selinux == 0, apply this live label to every unpacked dir/file/symlink so
+         * root-created entries never inherit su/magisk context and trigger SELinux avc denials. */
+        char live_selinux[256];
+        ssize_t live_selinux_len = -1;
+        if (!restore_selinux && priv_root) {
+            ssize_t got = fgetxattr(troot_fd, "security.selinux", live_selinux, sizeof(live_selinux));
+            if (got > 0 && (size_t)got <= sizeof(live_selinux)) {
+                live_selinux_len = got;
+            }
+            if ((created_troot || live_selinux_len <= 0) && strncmp(matched_target, "/data/user_de/", 14) == 0) {
+                char ce_sibling[PATH_MAX];
+                snprintf(ce_sibling, sizeof(ce_sibling), "/data/user/%s", matched_target + 14);
+                ssize_t ce_got = lgetxattr(ce_sibling, "security.selinux", live_selinux, sizeof(live_selinux));
+                if (ce_got > 0 && (size_t)ce_got <= sizeof(live_selinux)) {
+                    live_selinux_len = ce_got;
+                    apply_live_selinux_fd(troot_fd, live_selinux, live_selinux_len);
+                }
+            }
         }
 
         uint32_t expected_chunks = (csize == 0ull)
@@ -2099,7 +2172,7 @@ int sba_unpack_fd_to_trees(
             times[1].tv_sec = mtime_sec; times[1].tv_nsec = mtime_nsec;
 
             if (type_flag == TAR_TYPE_DIR) {
-                int dfd = ensure_dirs_open_at(troot_fd, rel, use_uid, use_gid, eff_cgid, 1);
+                int dfd = ensure_dirs_open_at(troot_fd, rel, use_uid, use_gid, eff_cgid, live_selinux, live_selinux_len, 1);
                 if (dfd >= 0) {
                     fchown(dfd, use_uid, use_gid);
                     fchmod(dfd, (mode_t)mode);
@@ -2107,13 +2180,16 @@ int sba_unpack_fd_to_trees(
                         if (!restore_selinux && strcmp(pax.xattrs[x].name, "security.selinux") == 0) continue;
                         fsetxattr(dfd, pax.xattrs[x].name, pax.xattrs[x].val, pax.xattrs[x].val_len, 0);
                     }
+                    if (!restore_selinux && live_selinux_len > 0) {
+                        apply_live_selinux_fd(dfd, live_selinux, live_selinux_len);
+                    }
                     futimens(dfd, times);
                     close(dfd);
                 }
                 if (progress) atomic_fetch_add(&progress->entries_processed, 1);
             } else if (type_flag == TAR_TYPE_FILE || type_flag == TAR_TYPE_FILE_OLD || is_oldgnu_sparse) {
                 char base[NAME_MAX + 1];
-                int pfd = open_parent_dir_fd(troot_fd, rel, base, sizeof(base), use_uid, use_gid, eff_cgid);
+                int pfd = open_parent_dir_fd(troot_fd, rel, base, sizeof(base), use_uid, use_gid, eff_cgid, live_selinux, live_selinux_len);
                 if (pfd < 0) {
                     if (pfd == -ELOOP) {
                         rc = tar_skip_bytes(&er, payload_rem, io_buf);
@@ -2206,6 +2282,9 @@ int sba_unpack_fd_to_trees(
                         if (!restore_selinux && strcmp(pax.xattrs[x].name, "security.selinux") == 0) continue;
                         fsetxattr(out_f, pax.xattrs[x].name, pax.xattrs[x].val, pax.xattrs[x].val_len, 0);
                     }
+                    if (!restore_selinux && live_selinux_len > 0) {
+                        apply_live_selinux_fd(out_f, live_selinux, live_selinux_len);
+                    }
                     futimens(out_f, times);
                 }
                 close(out_f);
@@ -2231,11 +2310,14 @@ int sba_unpack_fd_to_trees(
                     if (progress) atomic_fetch_add(&progress->warnings, 1);
                 } else {
                     char base[NAME_MAX + 1];
-                    int pfd = open_parent_dir_fd(troot_fd, rel, base, sizeof(base), use_uid, use_gid, eff_cgid);
+                    int pfd = open_parent_dir_fd(troot_fd, rel, base, sizeof(base), use_uid, use_gid, eff_cgid, live_selinux, live_selinux_len);
                     if (pfd >= 0) {
                         unlinkat(pfd, base, 0);
                         if (symlinkat(link_t, pfd, base) == 0) {
                             fchownat(pfd, base, use_uid, use_gid, AT_SYMLINK_NOFOLLOW);
+                            if (!restore_selinux && live_selinux_len > 0) {
+                                apply_live_selinux_lpath(matched_target, rel, live_selinux, live_selinux_len);
+                            }
                         }
                         close(pfd);
                     }

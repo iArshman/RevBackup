@@ -87,6 +87,7 @@ internal fun RevBackupAppShell(
     val healthReport by vm.healthReport.collectAsStateWithLifecycle()
     val isScanningHealth by vm.isScanningHealth.collectAsStateWithLifecycle()
     val appUpdateState by vm.appUpdateState.collectAsStateWithLifecycle()
+    val autoUpdatePopupPending by vm.autoUpdatePopupPending.collectAsStateWithLifecycle()
     val diagnosticLogs by vm.diagnosticLogs.collectAsStateWithLifecycle()
     val persistedTaskLogs by vm.persistedTaskLogs.collectAsStateWithLifecycle()
     val persistedTaskErrors by vm.persistedTaskErrors.collectAsStateWithLifecycle()
@@ -98,6 +99,8 @@ internal fun RevBackupAppShell(
     // reset onboarding / tab / sub-screen.
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var onboardingStep by rememberSaveable { mutableIntStateOf(0) }
+    var hasAutoCheckedUpdate by rememberSaveable { mutableStateOf(false) }
+    var dismissedUpdateTag by rememberSaveable { mutableStateOf<String?>(null) }
     var currentTab by rememberSaveable { mutableIntStateOf(0) }
     if (!RevFeatureFlags.isCloudEnabled && currentTab == 1) {
         currentTab = 0
@@ -424,11 +427,48 @@ internal fun RevBackupAppShell(
         return
     }
 
+    LaunchedEffect(showSplash, uiPrefs.loaded, uiPrefs.onboardingCompleted) {
+        if (!showSplash && uiPrefs.loaded && uiPrefs.onboardingCompleted && !hasAutoCheckedUpdate) {
+            hasAutoCheckedUpdate = true
+            kotlinx.coroutines.delay(1_800L)
+            vm.checkAppUpdateSilently()
+        }
+    }
+
     val activeLayer = when {
         showOpOverlay && activeOps.isNotEmpty() -> ShellLayer.OP_PROGRESS
         appsState.inspectedApp != null -> ShellLayer.APP_DETAIL
         activeSubScreen != null -> ShellLayer.SUB_SCREEN
         else -> ShellLayer.MAIN_TABS
+    }
+
+    val autoPopupReleaseTag: String? = if (autoUpdatePopupPending) {
+        when (val st = appUpdateState) {
+            is com.revbackup.app.updater.AppUpdateUiState.UpdateAvailable -> st.release.tagName
+            is com.revbackup.app.updater.AppUpdateUiState.Downloading -> st.release.tagName
+            is com.revbackup.app.updater.AppUpdateUiState.ReadyToInstall -> st.release.tagName
+            else -> null
+        }
+    } else null
+    if (autoPopupReleaseTag != null &&
+        autoPopupReleaseTag != dismissedUpdateTag &&
+        activeLayer != ShellLayer.OP_PROGRESS
+    ) {
+        AppUpdatePopupDialog(
+            state = appUpdateState,
+            isExpressive = LocalIsM3Expressive.current,
+            onDismiss = {
+                dismissedUpdateTag = autoPopupReleaseTag
+                vm.dismissAutoUpdatePopup()
+            },
+            onCheck = vm::checkAppUpdate,
+            onDownload = vm::downloadAppUpdate,
+            onCancelDownload = vm::cancelAppUpdateDownload,
+            onInstall = { apkFile ->
+                vm.dismissAutoUpdatePopup()
+                vm.installDownloadedUpdate(apkFile)
+            }
+        )
     }
 
     AnimatedContent(

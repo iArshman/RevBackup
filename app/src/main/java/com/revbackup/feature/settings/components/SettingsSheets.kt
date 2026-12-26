@@ -224,7 +224,7 @@ fun AppBackupSettingsScreen(
                     SettingsSubSectionTitle("APK")
                     ConnectedGroupItem(
                         title = "Always use Play Store as installer",
-                        subtitle = if (overview.isRooted) "Sets installer package to Google Play on restore"
+                        subtitle = if (overview.isRooted) "Installs via Play Store UID when installed (falls back safely if missing)"
                         else "Root access needed",
                         position = ConnectedGroupPosition.TOP,
                         enabled = overview.isRooted,
@@ -316,6 +316,7 @@ fun AppBackupSettingsScreen(
                     )
                 }
             }
+
         }
     }
 

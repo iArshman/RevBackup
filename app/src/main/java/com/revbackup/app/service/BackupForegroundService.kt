@@ -540,30 +540,95 @@ class BackupForegroundService : Service() {
             }
         }
 
+        internal fun formatNotificationSubtitle(progress: OperationProgress): String = buildString {
+            if (progress.done && progress.summaryDetail.isNotBlank()) {
+                append(sanitizeNotificationLine(progress.summaryDetail))
+            } else if (progress.done && !progress.ok && progress.errorMessage.isNotBlank()) {
+                append(progress.errorMessage)
+            } else if (progress.done) {
+                append(
+                    when (progress.runStatus) {
+                        com.revbackup.core.model.OperationRunStatus.COMPLETED_WITH_ISSUES -> "Completed with issues"
+                        com.revbackup.core.model.OperationRunStatus.CANCELLED -> "Cancelled"
+                        else -> if (progress.ok) "Completed" else "Stopped"
+                    }
+                )
+            } else {
+                append(progress.phase.replaceFirstChar { it.uppercase() })
+                if (progress.of > 0) append(" (${progress.n}/${progress.of})")
+                if (progress.percent in 1..99) append(" · ${progress.percent}%")
+                if (progress.eta.isNotBlank()) append(" · ETA ${progress.eta}")
+            }
+        }
+
+        internal fun formatSingleAppCompletionDetail(progress: OperationProgress, verb: String): String {
+            if (progress.runStatus == com.revbackup.core.model.OperationRunStatus.CANCELLED) {
+                return "Cancelled"
+            }
+            if (!progress.ok || progress.runStatus == com.revbackup.core.model.OperationRunStatus.COMPLETED_WITH_ISSUES) {
+                val err = progress.errorMessage.ifBlank { sanitizeNotificationLine(progress.summaryDetail) }
+                return err.ifBlank {
+                    if (progress.runStatus == com.revbackup.core.model.OperationRunStatus.COMPLETED_WITH_ISSUES) {
+                        "Completed with issues"
+                    } else {
+                        "$verb failed"
+                    }
+                }
+            }
+            val actionWord = if (verb.equals("Backup", ignoreCase = true)) "backed up" else "restored"
+            val parts = linkedSetOf<String>()
+            for (part in progress.partResults) {
+                if (part.status != com.revbackup.core.model.PartOutcomeStatus.SUCCESS) continue
+                when (part.partId.lowercase()) {
+                    "apk" -> parts.add("App")
+                    "data", "data_de" -> parts.add("Data")
+                    "external" -> parts.add("External data")
+                    "obb" -> parts.add("OBB")
+                    "media" -> parts.add("Media")
+                    "permissions" -> parts.add("Permissions")
+                    "ssaid" -> parts.add("Device ID")
+                    "netpolicy" -> parts.add("Network policy")
+                    "magisk_denylist" -> parts.add("DenyList")
+                    "install_source" -> Unit
+                    else -> part.label.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+                }
+            }
+            if (parts.isNotEmpty()) {
+                val list = parts.toList()
+                val joined = when (list.size) {
+                    1 -> list[0]
+                    2 -> "${list[0]} & ${list[1]}"
+                    3 -> "${list[0]}, ${list[1]} & ${list[2]}"
+                    else -> "${list[0]}, ${list[1]}, ${list[2]} & ${list.size - 3} more"
+                }
+                return "$joined $actionWord"
+            }
+            return if (verb.equals("Backup", ignoreCase = true)) "Backup completed" else "Restored successfully"
+        }
+
+        private fun sanitizeNotificationLine(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return ""
+            val lower = trimmed.lowercase()
+            if (lower.contains("uid-proxy") ||
+                lower.contains("silently") ||
+                lower.contains("apk(s)") ||
+                lower.startsWith("sba2 ")
+            ) {
+                return when {
+                    lower.contains("restore") || lower.contains("installed") -> "Restored successfully"
+                    lower.contains("backup") -> "Backup completed"
+                    else -> "Completed"
+                }
+            }
+            return trimmed
+        }
+
         fun updateNotification(context: Context, progress: OperationProgress, playSound: Boolean = true) {
             runCatching {
                 ensureChannel(context)
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                val subtitle = buildString {
-                    if (progress.done && progress.summaryDetail.isNotBlank()) {
-                        append(progress.summaryDetail)
-                    } else if (progress.done && !progress.ok && progress.errorMessage.isNotBlank()) {
-                        append(progress.errorMessage)
-                    } else if (progress.done) {
-                        append(
-                            when (progress.runStatus) {
-                                com.revbackup.core.model.OperationRunStatus.COMPLETED_WITH_ISSUES -> "Completed with issues"
-                                com.revbackup.core.model.OperationRunStatus.CANCELLED -> "Cancelled"
-                                else -> if (progress.ok) "Completed" else "Stopped"
-                            }
-                        )
-                    } else {
-                        append(progress.phase.replaceFirstChar { it.uppercase() })
-                        if (progress.of > 0) append(" (${progress.n}/${progress.of})")
-                        if (progress.percent in 1..99) append(" · ${progress.percent}%")
-                        if (progress.eta.isNotBlank()) append(" · ETA ${progress.eta}")
-                    }
-                }
+                val subtitle = formatNotificationSubtitle(progress)
                 val id = if (progress.done) COMPLETION_NOTIFICATION_ID else NOTIFICATION_ID
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (!progress.done && (now - lastOngoingNotifMs) < 1000L) return
@@ -597,8 +662,15 @@ class BackupForegroundService : Service() {
                     }
                     "$singleAppVerb $outcome"
                 } else progress.title
-                val notifText = if (isSingleAppCompletion) appName else subtitle
-                val notifBig = if (isSingleAppCompletion && subtitle.isNotBlank() && subtitle != appName) "$appName\n$subtitle" else null
+                val singleDetail = if (isSingleAppCompletion) {
+                    formatSingleAppCompletionDetail(progress, singleAppVerb!!)
+                } else subtitle
+                val notifText = if (isSingleAppCompletion) {
+                    if (singleDetail.isNotBlank() && singleDetail != appName) "$appName · $singleDetail" else appName
+                } else subtitle
+                val notifBig = if (isSingleAppCompletion && singleDetail.isNotBlank() && singleDetail != appName) {
+                    "$appName\n$singleDetail"
+                } else null
                 val appIcon: android.graphics.Bitmap? = if (isSingleAppCompletion) {
                     try {
                         val pm = context.packageManager

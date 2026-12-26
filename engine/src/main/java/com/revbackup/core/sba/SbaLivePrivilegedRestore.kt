@@ -50,9 +50,16 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
         backend: com.revbackup.core.privilege.DaemonBackend,
         installer: LocalPackageInstaller,
         spoofInstaller: Boolean = false,
+        systemManager: RevSystemManager? = null,
         includeSsaid: Boolean = false,
+        includeNetpolicy: Boolean = false,
+        deepSpoof: Boolean = false,
+        asSystem: Boolean = false,
+        cleanRestore: Boolean = false,
         allowDowngrade: Boolean = false,
         inPlaceDowngrade: Boolean = false,
+        includeMagiskDenyList: Boolean = false,
+        allowInteractiveFallback: Boolean = false,
         isBatchRestore: Boolean = false,
         targetUserIdOverride: Int = -1,
         installMutex: Mutex? = null,
@@ -76,11 +83,16 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
 
             val targetUserId = if (targetUserIdOverride >= 0) targetUserIdOverride else meta.userId
             val cfg = store.readConfig()
-            val targetInstaller = cfg.resolveTargetInstaller(spoofInstaller, meta.installerPackage)
+            val targetInstaller = if (deepSpoof && isDaemonRoot && !spoofInstaller && meta.installerPackage.isBlank()) {
+                com.revbackup.core.daemon.InstallSourceVerifier.PLAY_STORE_PACKAGE
+            } else {
+                cfg.resolveTargetInstaller(spoofInstaller, meta.installerPackage)
+            }
             val wantedKeys = (if (selectedItems.isEmpty()) setOf(BackupItemType.APK) else selectedItems)
                 .map { it.apiKey }.toSet()
-            val hasOtherParts = (wantedKeys - "apk").isNotEmpty() || includeSsaid
+            val hasOtherParts = (wantedKeys - "apk").isNotEmpty() || includeSsaid || includeNetpolicy
             val partOutcomes = mutableListOf<PartOutcome>()
+            var apkInstalledThisRun = false
             val summaryParts = mutableListOf<String>()
 
             // Pre-restore hidden-package check
@@ -104,8 +116,11 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                     installer = installer,
                     silentBackend = backend,
                     installerPackage = targetInstaller,
-                    allowDowngrade = allowDowngrade || cfg.allowBatchApkDowngrades,
+                    allowDowngrade = allowDowngrade || (isBatchRestore && cfg.allowBatchApkDowngrades),
                     inPlaceDowngrade = inPlaceDowngrade || cfg.inPlaceApkDowngrades,
+                    deepSpoof = deepSpoof,
+                    allowInteractiveFallback = allowInteractiveFallback,
+                    isBatchRestore = isBatchRestore,
                     hasDependentParts = hasOtherParts,
                     targetUserId = targetUserId,
                     installMutex = installMutex,
@@ -114,6 +129,9 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                 apkRes.onSuccess { outcome ->
                     partOutcomes.addAll(outcome.partResults)
                     summaryParts.add(outcome.summary)
+                    apkInstalledThisRun = outcome.partResults.any {
+                        it.partId == "apk" && it.status == PartOutcomeStatus.SUCCESS
+                    }
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
                     val rawMsg = err.message.orEmpty().ifBlank { "APK install failed (${err.javaClass.simpleName})" }
@@ -143,6 +161,7 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
 
             val wantsDataOrExt = wantedKeys.any { it in setOf("data", "data_de", "external", "obb", "media") }
             var disableForExt = false
+            var pausedBmgr = false
             var cancelledDuringRestore: CancellationException? = null
 
             try {
@@ -151,14 +170,22 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                     RevDaemonClient.forceStop(context, backend, pkg, targetUserId)
                 }
 
-                // 3. Restore CE ("data") + DE ("data_de") via native fd-passing
-                val datTargets = buildList {
-                    if ("data" in wantedKeys) add(SbaContainerFormat.DAT_ENTRY_CE to "/data/user/$targetUserId/$pkg")
-                    if ("data_de" in wantedKeys) add(SbaContainerFormat.DAT_ENTRY_DE to "/data/user_de/$targetUserId/$pkg")
-                }
-                if (datTargets.isNotEmpty()) {
+                // 3. Restore CE ("data") + DE ("data_de") via native fd-passing.
+                // Swift Backup parity: selecting Data restores BOTH CE (/data/user) and DE (/data/user_de)
+                // whenever the archive contains them (never wiping user_de when restoring older CE-only backups).
+                val wantsPrivateData = "data" in wantedKeys || "data_de" in wantedKeys
+                if (wantsPrivateData) {
                     coroutineContext.ensureActive()
                     val datFile = SbaLayoutManager.findPartFile(dir, SbaContainerFormat.PART_DAT, pkg)
+                    val archivedDatEntries: Set<String> = datFile?.let { file ->
+                        runCatching { SbaContainerReader.readStructure(file).records.map { it.name }.toSet() }.getOrNull()
+                    }.orEmpty()
+                    val datTargets = resolveDatRestoreTargets(
+                        wantedKeys = wantedKeys,
+                        archivedEntries = archivedDatEntries,
+                        targetUserId = targetUserId,
+                        pkg = pkg
+                    )
                     val t0 = System.currentTimeMillis()
                     when {
                         isBatchRestore && pkg == GMS_PACKAGE -> {
@@ -172,7 +199,7 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                                 PartOutcome("data", "Data", PartOutcomeStatus.SKIPPED, durationMs = System.currentTimeMillis() - t0, errorCode = "ERR_ROOT_REQUIRED", errorMessage = "Shizuku (ADB uid 2000) cannot write /data/data; Root is required")
                             )
                         }
-                        datFile == null -> {
+                        datFile == null || datTargets.isEmpty() -> {
                             partOutcomes.add(
                                 PartOutcome("data", "Data", PartOutcomeStatus.SKIPPED, durationMs = System.currentTimeMillis() - t0, errorCode = "ERR_MISSING_PART", errorMessage = "No data archive in backup")
                             )
@@ -202,6 +229,19 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                                 onProgress(60, "unpacking-sba-dat", pkg)
                                 store.logTask("AppRestoreTask", "Starting Data restore")
                                 store.logTask("AppRestoreTask", "Restoring Data (${RevVaultStore.formatBytes(estDatSize)}, v6)")
+                                if (cleanRestore) {
+                                    val bmgrCheck = runCatching {
+                                        com.revbackup.core.privilege.RootShell.execRoot("bmgr enabled", timeoutSec = 5)
+                                    }.getOrNull()
+                                    if (bmgrCheck != null && bmgrCheck.ok && bmgrCheck.stdout.contains("enabled", ignoreCase = true) &&
+                                        !bmgrCheck.stdout.contains("disabled", ignoreCase = true)
+                                    ) {
+                                        val disableRes = runCatching {
+                                            com.revbackup.core.privilege.RootShell.execRoot("bmgr enable false", timeoutSec = 5)
+                                        }.getOrNull()
+                                        if (disableRes?.ok == true) pausedBmgr = true
+                                    }
+                                }
                                 store.logTask("SbaHelper", "Root extract: targets=${datTargets.joinToString { it.second }}")
                                 val unpackRes = timer.measure("dat") {
                                     SbaDaemonBridge.unpackTreesViaFd(
@@ -213,10 +253,13 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                                         targetUid = targetUid,
                                         targetGid = targetUid,
                                         cacheGid = cacheGid,
-                                        restoreSelinux = false
+                                        restoreSelinux = false,
+                                        cleanRestore = cleanRestore
                                     )
                                 }
                                 unpackRes.onSuccess {
+                                    // Force-stop once more after unpack so the app cold-starts cleanly from restored CE/DE data
+                                    runCatching { RevDaemonClient.forceStop(context, backend, pkg, targetUserId) }
                                     store.logTask("AppRestoreTask", "Restored Data")
                                     partOutcomes.add(PartOutcome("data", "Data", PartOutcomeStatus.SUCCESS, datFile.length(), System.currentTimeMillis() - t0))
                                 }.onFailure { err ->
@@ -287,7 +330,8 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                                 targetUid = AID_MEDIA_RW,
                                 targetGid = AID_MEDIA_RW,
                                 cacheGid = -1,
-                                restoreSelinux = false
+                                restoreSelinux = false,
+                                cleanRestore = false
                             )
                         }
                         unpackRes.onSuccess {
@@ -330,7 +374,8 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                                     targetUid = -1,
                                     targetGid = -1,
                                     cacheGid = -1,
-                                    restoreSelinux = false
+                                    restoreSelinux = false,
+                                    cleanRestore = false
                                 )
                             }
                             unpackRes = attemptRes
@@ -405,6 +450,11 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                 // 5. Post-restore re-enable + permissions/AppOps/SSAID/notification channels/accessibility
                 // execute inside finally (NonCancellable) whenever the package is installed — even if cancelled mid-restore!
                 withContext(NonCancellable) {
+                    if (pausedBmgr) {
+                        runCatching {
+                            com.revbackup.core.privilege.RootShell.execRoot("bmgr enable true", timeoutSec = 5)
+                        }
+                    }
                     if (disableForExt) {
                         val reEnabled = runCatching { RevDaemonClient.setPackageEnabledState(context, backend, pkg, targetUserId, 0) }.getOrDefault(false)
                         logRestoreItem(store, if (reEnabled) "INFO" else "WARN", pkg, "Re-enable package after extdat restore: $reEnabled")
@@ -422,6 +472,13 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
                             wantedKeys = wantedKeys,
                             targetInstaller = targetInstaller,
                             includeSsaid = includeSsaid,
+                            includeNetpolicy = includeNetpolicy,
+                            deepSpoof = deepSpoof,
+                            asSystem = asSystem,
+                            includeMagiskDenyList = includeMagiskDenyList,
+                            systemManager = systemManager,
+                            targetUid = targetUid,
+                            skipSetInstallSource = apkInstalledThisRun && targetInstaller == "com.android.vending" && isDaemonRoot,
                             cfg = cfg,
                             partOutcomes = partOutcomes
                         )
@@ -460,3 +517,21 @@ internal suspend fun SbaLiveEngine.restoreAppPrivilegedSbaImpl(
             Result.failure(t)
         }
     }
+
+internal fun resolveDatRestoreTargets(
+    wantedKeys: Set<String>,
+    archivedEntries: Set<String>,
+    targetUserId: Int,
+    pkg: String
+): List<Pair<String, String>> {
+    val wantsPrivateData = "data" in wantedKeys || "data_de" in wantedKeys
+    if (!wantsPrivateData) return emptyList()
+    return buildList {
+        val includeCe = "data" in wantedKeys &&
+            (archivedEntries.isEmpty() || SbaContainerFormat.DAT_ENTRY_CE in archivedEntries)
+        val includeDe = ("data_de" in wantedKeys && archivedEntries.isEmpty()) ||
+            (wantsPrivateData && SbaContainerFormat.DAT_ENTRY_DE in archivedEntries)
+        if (includeCe) add(SbaContainerFormat.DAT_ENTRY_CE to "/data/user/$targetUserId/$pkg")
+        if (includeDe) add(SbaContainerFormat.DAT_ENTRY_DE to "/data/user_de/$targetUserId/$pkg")
+    }
+}

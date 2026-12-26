@@ -24,7 +24,15 @@ class RevShizukuService : IRevDaemon.Stub {
         val appUid = runCatching { context.applicationInfo.uid }.getOrDefault(-1)
             .takeIf { it > 0 }
             ?: RevDaemonImpl.resolveRevBackupUidFromPackagesList()
-        delegate = RevDaemonImpl("shizuku", appUid)
+        val hostClasspath = runCatching {
+            buildList {
+                context.applicationInfo.sourceDir?.takeIf { it.isNotBlank() }?.let(::add)
+                context.applicationInfo.splitSourceDirs?.forEach { p ->
+                    if (!p.isNullOrBlank()) add(p)
+                }
+            }.joinToString(":")
+        }.getOrDefault("")
+        delegate = RevDaemonImpl("shizuku", appUid, hostClasspath)
     }
 
     override fun ping(): String = delegate.ping()

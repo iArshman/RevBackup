@@ -44,6 +44,40 @@ private fun RevDaemonBinderFastOps.wrapFileBridgeOutputStream(pfd: ParcelFileDes
     }.getOrNull()
 }
 
+internal fun computeBinderInstallFlags(
+    baseFlags: Int,
+    allowDowngrade: Boolean,
+    grantRuntimePermissions: Boolean,
+    sdkInt: Int,
+    strictInstallerCaller: Boolean
+): Int {
+    var flags = baseFlags or 0x00000002 // INSTALL_REPLACE_EXISTING
+    if (strictInstallerCaller) {
+        // Non-root/non-shell callers (such as com.android.vending UID proxy) trigger SecurityException
+        // in AOSP PackageInstallerService.createSessionInternal() if INSTALL_ALLOW_TEST,
+        // INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK, INSTALL_ALLOW_DOWNGRADE, or
+        // INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS are set.
+        return flags
+    }
+    flags = flags or 0x00000004 // INSTALL_ALLOW_TEST
+    if (allowDowngrade) {
+        flags = flags or 0x00000080 // INSTALL_ALLOW_DOWNGRADE
+        flags = flags or 0x00100000 // INSTALL_REQUEST_DOWNGRADE
+    }
+    if (grantRuntimePermissions) {
+        flags = flags or 0x00000100 // INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS
+    }
+    if (sdkInt >= 34) {
+        flags = flags or 0x01000000 // INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK
+    }
+    return flags
+}
+
+private fun formatBinderDiagError(stage: String, err: Throwable): String {
+    val cause = (err as? java.lang.reflect.InvocationTargetException)?.targetException ?: err
+    return "$stage failed (${cause.javaClass.simpleName}: ${cause.message ?: "no detail"})"
+}
+
 internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
     packageName: String,
     apkFiles: List<File>,
@@ -51,8 +85,17 @@ internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
     userId: Int,
     allowDowngrade: Boolean,
     grantRuntimePermissions: Boolean,
-    timingsOut: MutableMap<String, Long>? = null
+    timingsOut: MutableMap<String, Long>? = null,
+    strictInstallerCaller: Boolean = false,
+    diagnosticOut: StringBuilder? = null
 ): Pair<Boolean, String>? {
+    fun noteDiag(msg: String) {
+        diagnosticOut?.let {
+            if (it.isNotEmpty()) it.append("; ")
+            it.append(msg)
+        }
+    }
+
     if (apkFiles.isEmpty()) return false to "No APK files supplied"
     val orderedApks = sortApkFilesBaseFirst(apkFiles)
     for (apk in orderedApks) {
@@ -60,7 +103,10 @@ internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
             return false to "APK file missing, unreadable, or empty: ${apk.name}"
         }
     }
-    val installerSvc = getPackageInstallerService() ?: return null
+    val installerSvc = getPackageInstallerService() ?: run {
+        noteDiag("getPackageInstallerService() returned null (uid=${Process.myUid()})")
+        return null
+    }
     val totalSize = orderedApks.sumOf { it.length() }
     val createStartNs = System.nanoTime()
 
@@ -72,34 +118,31 @@ internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
             runCatching { setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED) }
             runCatching { setInstallReason(4) } // PackageManager.INSTALL_REASON_USER
         }
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33 && installerPackage == InstallSourceVerifier.PLAY_STORE_PACKAGE) {
             runCatching { setPackageSource(2) } // PackageInstaller.PACKAGE_SOURCE_STORE
         }
         if (Build.VERSION.SDK_INT >= 34 && installerPackage.isNotBlank() && RevSecurityGuards.isValidPackageName(installerPackage)) {
             runCatching { setInstallerPackageName(installerPackage) }
         }
     }
-    // Apply hidden installFlags (INSTALL_REPLACE_EXISTING | INSTALL_ALLOW_TEST | optional downgrade/grant/low-sdk)
+    // Apply hidden installFlags (root/shell gets full privileged flags; strict installer UID gets only INSTALL_REPLACE_EXISTING)
     val flagsApplied = runCatching {
         val field = PackageInstaller.SessionParams::class.java.getDeclaredField("installFlags")
         field.isAccessible = true
-        var flags = field.getInt(params)
-        flags = flags or 0x00000002 // INSTALL_REPLACE_EXISTING
-        flags = flags or 0x00000004 // INSTALL_ALLOW_TEST
-        if (allowDowngrade) {
-            flags = flags or 0x00000080 // INSTALL_ALLOW_DOWNGRADE
-            flags = flags or 0x00100000 // INSTALL_REQUEST_DOWNGRADE
-        }
-        if (grantRuntimePermissions) {
-            flags = flags or 0x00000100 // INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS
-        }
-        if (Build.VERSION.SDK_INT >= 34) {
-            flags = flags or 0x01000000 // INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK
-        }
+        val flags = computeBinderInstallFlags(
+            baseFlags = field.getInt(params),
+            allowDowngrade = allowDowngrade,
+            grantRuntimePermissions = grantRuntimePermissions,
+            sdkInt = Build.VERSION.SDK_INT,
+            strictInstallerCaller = strictInstallerCaller
+        )
         field.setInt(params, flags)
         true
-    }.getOrDefault(false)
-    if (!flagsApplied) return null
+    }.getOrElse { err ->
+        noteDiag(formatBinderDiagError("installFlags", err))
+        false
+    }
+    if (!flagsApplied && !strictInstallerCaller) return null
 
     val hasValidTargetInstaller =
         installerPackage.isNotBlank() && RevSecurityGuards.isValidPackageName(installerPackage)
@@ -131,11 +174,16 @@ internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
         if (m3 != null) {
             return@runCatching (m3.invoke(installerSvc, params, installerPkg, userId) as? Int)
         }
+        noteDiag("No matching IPackageInstaller.createSession overload found")
         null
-    }.getOrNull()
+    }.getOrElse { err ->
+        noteDiag(formatBinderDiagError("createSession($installerPkg, uid=${Process.myUid()}, user=$userId)", err))
+        null
+    }
 
     var usedFallbackShellInstaller = (initialSessionCaller == "com.android.shell" && preferredInstaller != "com.android.shell")
     val sessionId = invokeCreateSession(initialSessionCaller) ?: run {
+        if (strictInstallerCaller) return@run null
         var retryId: Int? = null
         if (initialSessionCaller != "com.android.shell") {
             usedFallbackShellInstaller = true
@@ -162,7 +210,10 @@ internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
     val session = runCatching {
         installerSvc.javaClass.getMethod("openSession", Int::class.javaPrimitiveType)
             .invoke(installerSvc, sessionId)
-    }.getOrNull()
+    }.getOrElse { err ->
+        noteDiag(formatBinderDiagError("openSession($sessionId)", err))
+        null
+    }
     if (session == null) {
         abandonQuietly()
         return null
@@ -260,8 +311,14 @@ internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
             // A short read (e.g. FUSE-backed /sdcard path read by a shell/root uid) would otherwise commit a
             // truncated file and surface as INSTALL_PARSE_FAILED_NOT_APK. Bail out so the caller can fall back.
             fileBytes == apk.length()
-        }.getOrDefault(false)
+        }.getOrElse { err ->
+            noteDiag(formatBinderDiagError("write($stageName)", err))
+            false
+        }
         if (!writeOk) {
+            if (diagnosticOut != null && diagnosticOut.isEmpty()) {
+                noteDiag("write($stageName) short write or unsupported FD")
+            }
             closeSessionQuietly()
             abandonQuietly()
             return null
@@ -340,7 +397,10 @@ internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
             }
         }
         true
-    }.getOrDefault(false)
+    }.getOrElse { err ->
+        noteDiag(formatBinderDiagError("commit($sessionId)", err))
+        false
+    }
     closeSessionQuietly()
     if (!committed) {
         abandonQuietly()
@@ -353,7 +413,10 @@ internal fun RevDaemonBinderFastOps.installApksViaBinderFastImpl(
         abandonQuietly()
         return false to "PackageInstaller commit timed out after 180s"
     }
-    val (status, msg) = resultHolder.get() ?: return null
+    val (status, msg) = resultHolder.get() ?: run {
+        noteDiag("IntentSender callback arrived without status extra")
+        return null
+    }
     if (status == PackageInstaller.STATUS_SUCCESS) {
         if (usedFallbackShellInstaller && preferredInstaller.isNotBlank()) {
             runCatching { setInstallerPackageNameFast(packageName, preferredInstaller) }

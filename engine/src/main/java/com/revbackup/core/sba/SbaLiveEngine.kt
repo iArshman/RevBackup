@@ -297,13 +297,17 @@ object SbaLiveEngine {
         installerPackage: String = "",
         allowDowngrade: Boolean = false,
         inPlaceDowngrade: Boolean = false,
+        deepSpoof: Boolean = false,
+        allowInteractiveFallback: Boolean = false,
+        isBatchRestore: Boolean = false,
         hasDependentParts: Boolean = false,
         targetUserId: Int = 0,
         installMutex: Mutex? = null,
         onProgress: (Int, String, String) -> Unit
     ): Result<RevPrivilegedAppEngine.RestoreExecutionOutcome> = restoreAppLocalSbaImpl(
         store, dir, passphrase, selectedItems, installer, silentBackend, installerPackage,
-        allowDowngrade, inPlaceDowngrade, hasDependentParts, targetUserId, installMutex, onProgress
+        allowDowngrade, inPlaceDowngrade, deepSpoof, allowInteractiveFallback, isBatchRestore,
+        hasDependentParts, targetUserId, installMutex, onProgress
     )
 
     suspend fun restoreAppPrivilegedSba(
@@ -314,16 +318,25 @@ object SbaLiveEngine {
         backend: com.revbackup.core.privilege.DaemonBackend,
         installer: LocalPackageInstaller,
         spoofInstaller: Boolean = false,
+        systemManager: com.revbackup.core.system.RevSystemManager? = null,
         includeSsaid: Boolean = false,
+        includeNetpolicy: Boolean = false,
+        deepSpoof: Boolean = false,
+        asSystem: Boolean = false,
+        cleanRestore: Boolean = false,
         allowDowngrade: Boolean = false,
         inPlaceDowngrade: Boolean = false,
+        includeMagiskDenyList: Boolean = false,
+        allowInteractiveFallback: Boolean = false,
         isBatchRestore: Boolean = false,
         targetUserIdOverride: Int = -1,
         installMutex: Mutex? = null,
         onProgress: (percent: Int, phase: String, item: String) -> Unit
     ): Result<RevPrivilegedAppEngine.RestoreExecutionOutcome> = restoreAppPrivilegedSbaImpl(
         store, dir, passphrase, selectedItems, backend, installer, spoofInstaller,
-        includeSsaid, allowDowngrade, inPlaceDowngrade, isBatchRestore, targetUserIdOverride, installMutex, onProgress
+        systemManager, includeSsaid, includeNetpolicy, deepSpoof, asSystem, cleanRestore,
+        allowDowngrade, inPlaceDowngrade, includeMagiskDenyList, allowInteractiveFallback,
+        isBatchRestore, targetUserIdOverride, installMutex, onProgress
     )
 }
 

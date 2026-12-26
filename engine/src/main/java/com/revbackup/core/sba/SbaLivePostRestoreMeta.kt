@@ -52,19 +52,78 @@ internal suspend fun SbaLiveEngine.applyPostRestoreMetadataNonCancellable(
         wantedKeys: Set<String>,
         targetInstaller: String,
         includeSsaid: Boolean,
+        includeNetpolicy: Boolean = false,
+        deepSpoof: Boolean = false,
+        asSystem: Boolean = false,
+        includeMagiskDenyList: Boolean = false,
+        systemManager: RevSystemManager? = null,
+        targetUid: Int = -1,
+        skipSetInstallSource: Boolean = false,
         cfg: AppEngineConfig,
         partOutcomes: MutableList<PartOutcome>
     ) {
         val context = store.context
-        val sysMgr = RevSystemManager(context, store)
+        val sysMgr = systemManager ?: RevSystemManager(context, store)
 
-        if (targetInstaller.isNotBlank() && RevSecurityGuards.isValidPackageName(targetInstaller)) {
-            val res = runCatching { RevDaemonClient.setInstallSource(context, backend, pkg, targetInstaller) }.getOrNull()
-            val ok = res?.optBoolean("ok", false) == true
-            logRestoreItem(store, if (ok) "INFO" else "WARN", pkg, "Set installer source ($targetInstaller): $ok")
+        val desiredInstaller = when {
+            targetInstaller.isNotBlank() -> targetInstaller
+            deepSpoof && isDaemonRoot -> "com.android.vending"
+            else -> ""
+        }
+        if (desiredInstaller.isNotBlank() && RevSecurityGuards.isValidPackageName(desiredInstaller)) {
+            var verifyWarning = com.revbackup.core.daemon.InstallSourceVerifier.verifyInstalledSource(
+                context.packageManager,
+                pkg,
+                desiredInstaller
+            )
+            if (verifyWarning == null) {
+                logRestoreItem(store, "INFO", pkg, "Verified install source: $desiredInstaller (initiating + installing matched)")
+                if (deepSpoof && isDaemonRoot) {
+                    partOutcomes.add(
+                        PartOutcome(
+                            partId = "install_source",
+                            label = "Install Source",
+                            status = PartOutcomeStatus.SUCCESS
+                        )
+                    )
+                }
+            } else {
+                if (!skipSetInstallSource) {
+                    val res = runCatching { RevDaemonClient.setInstallSource(context, backend, pkg, desiredInstaller) }.getOrNull()
+                    val ok = res?.optBoolean("ok", false) == true
+                    logRestoreItem(store, if (ok) "INFO" else "WARN", pkg, "Set installer source ($desiredInstaller): $ok")
+                    verifyWarning = com.revbackup.core.daemon.InstallSourceVerifier.verifyInstalledSource(
+                        context.packageManager,
+                        pkg,
+                        desiredInstaller
+                    )
+                    if (deepSpoof && isDaemonRoot) {
+                        partOutcomes.add(
+                            PartOutcome(
+                                partId = "install_source",
+                                label = "Install Source",
+                                status = if (ok) PartOutcomeStatus.SUCCESS else PartOutcomeStatus.FAILED,
+                                errorCode = if (ok) "" else "ERR_INSTALL_SOURCE",
+                                errorMessage = if (ok) "" else res?.optString("message", "Failed to set install source").orEmpty()
+                            )
+                        )
+                    }
+                }
+                if (verifyWarning != null) {
+                    logRestoreItem(store, "WARN", pkg, verifyWarning)
+                }
+            }
         }
 
-        if ("permissions" in wantedKeys) {
+        val hasCapturedPermissionsOrSpecial = meta.permissions.isNotEmpty() ||
+            meta.appOps.isNotEmpty() ||
+            meta.uidAppOps.isNotEmpty() ||
+            meta.batteryWhitelisted ||
+            meta.notificationAllowed != null ||
+            meta.notificationPolicyXml.isNotBlank() ||
+            meta.accessibilityComponents.isNotEmpty() ||
+            meta.notificationAccessComponents.isNotEmpty()
+        if ("permissions" in wantedKeys || ("data" in wantedKeys && hasCapturedPermissionsOrSpecial)) {
             val t0 = System.currentTimeMillis()
             val permMode = cfg.runtimePermissionsRestoreMode.lowercase()
             val (grants, revokes) = when (permMode) {
@@ -251,6 +310,74 @@ internal suspend fun SbaLiveEngine.applyPostRestoreMetadataNonCancellable(
                         errorCode = if (ssaidOk) "" else "ERR_SSAID",
                         errorMessage = if (ssaidOk) "" else "Failed to write SSAID"
                     )
+                )
+            }
+        }
+
+        if (includeNetpolicy && isDaemonRoot) {
+            val t0 = System.currentTimeMillis()
+            val hasNp = meta.netpolicyRestrictBackground != null || meta.netpolicyWhitelist != null || meta.netpolicyUidMask != null
+            if (!hasNp) {
+                partOutcomes.add(
+                    PartOutcome("netpolicy", "Network Policy", PartOutcomeStatus.SKIPPED, durationMs = System.currentTimeMillis() - t0, errorMessage = "No network policy in backup")
+                )
+            } else {
+                val uidNow = if (targetUid > 0) targetUid else {
+                    runCatching { RevDaemonClient.queryPackageState(context, backend, pkg, targetUserId).optInt("uid", -1) }.getOrDefault(-1)
+                }
+                if (uidNow <= 0) {
+                    partOutcomes.add(
+                        PartOutcome("netpolicy", "Network Policy", PartOutcomeStatus.FAILED, durationMs = System.currentTimeMillis() - t0, errorCode = "ERR_UID_NOT_FOUND", errorMessage = "Cannot resolve UID for network policy")
+                    )
+                } else {
+                    val npJson = org.json.JSONObject().apply {
+                        if (meta.netpolicyRestrictBackground != null) put("restrict_background", meta.netpolicyRestrictBackground)
+                        if (meta.netpolicyWhitelist != null) put("whitelist", meta.netpolicyWhitelist)
+                        if (meta.netpolicyUidMask != null) put("uid_policy_mask", meta.netpolicyUidMask)
+                    }
+                    val ok = runCatching { sysMgr.restoreNetpolicy(uidNow, npJson) }.getOrDefault(false)
+                    logRestoreItem(store, if (ok) "INFO" else "WARN", pkg, "Restored network policy (uid=$uidNow): $ok")
+                    partOutcomes.add(
+                        PartOutcome(
+                            partId = "netpolicy",
+                            label = "Network Policy",
+                            status = if (ok) PartOutcomeStatus.SUCCESS else PartOutcomeStatus.FAILED,
+                            durationMs = System.currentTimeMillis() - t0,
+                            errorCode = if (ok) "" else "ERR_NETPOLICY",
+                            errorMessage = if (ok) "" else "Failed to apply network policy"
+                        )
+                    )
+                }
+            }
+        }
+
+        if ((includeMagiskDenyList || (cfg.restoreSpecialDataDefault && cfg.includeMagiskDenyList)) && isDaemonRoot && meta.magiskDenyList.isNotEmpty()) {
+            val t0 = System.currentTimeMillis()
+            val restoredDeny = runCatching { sysMgr.restoreMagiskDenyList(pkg, meta.magiskDenyList) }.getOrDefault(0)
+            logRestoreItem(store, if (restoredDeny > 0) "INFO" else "WARN", pkg, "Restored Magisk DenyList entries: $restoredDeny/${meta.magiskDenyList.size}")
+            partOutcomes.add(
+                PartOutcome(
+                    partId = "magisk_denylist",
+                    label = "Magisk DenyList",
+                    status = if (restoredDeny > 0) PartOutcomeStatus.SUCCESS else PartOutcomeStatus.SKIPPED,
+                    durationMs = System.currentTimeMillis() - t0,
+                    errorCode = if (restoredDeny > 0) "" else "ERR_MAGISK_DENYLIST",
+                    errorMessage = if (restoredDeny > 0) "" else "No Magisk DenyList entries applied"
+                )
+            )
+        }
+
+        if (asSystem && isDaemonRoot) {
+            val t0 = System.currentTimeMillis()
+            val mountRes = runCatching { sysMgr.mountInstalledApp(pkg, privApp = false) }
+            mountRes.onSuccess {
+                logRestoreItem(store, "INFO", pkg, "Mounted $pkg as system app")
+                partOutcomes.add(PartOutcome("sysmount", "System Mount", PartOutcomeStatus.SUCCESS, durationMs = System.currentTimeMillis() - t0))
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                logRestoreItem(store, "WARN", pkg, "System mount failed: ${err.message}")
+                partOutcomes.add(
+                    PartOutcome("sysmount", "System Mount", PartOutcomeStatus.FAILED, durationMs = System.currentTimeMillis() - t0, errorCode = "ERR_SYSMOUNT", errorMessage = err.message ?: "SysMount failed")
                 )
             }
         }

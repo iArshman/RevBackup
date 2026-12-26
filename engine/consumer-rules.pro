@@ -18,6 +18,7 @@
 -keep class com.revbackup.core.ipc.** { *; }
 -keep class com.revbackup.core.daemon.RevRootService { *; }
 -keep class com.revbackup.core.daemon.RevShizukuService { *; }
+-keep class com.revbackup.core.daemon.InstallerSourceProxy { public static void main(java.lang.String[]); *; }
 
 # From coordinator
 -keep class org.drinkless.tdlib.** { *; }

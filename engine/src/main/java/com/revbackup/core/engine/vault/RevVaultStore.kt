@@ -367,7 +367,7 @@ class RevVaultStore(val env: EngineEnvironment) {
                 allowBatchApkDowngrades = o.optBoolean("allow_batch_apk_downgrades", false),
                 inPlaceApkDowngrades = o.optBoolean("in_place_apk_downgrades", false),
                 forcePlayStoreInstaller = o.optBoolean("force_play_store_installer", false),
-                includeMagiskDenyList = o.optBoolean("include_magisk_denylist", false),
+                includeMagiskDenyList = o.optBoolean("include_magisk_denylist", true),
                 perPartSizeLimits = perPartLimits,
                 appLabelConfigs = labelConfigsList,
                 runtimePermissionsRestoreMode = o.optString("runtime_permissions_restore_mode", "backed_up"),

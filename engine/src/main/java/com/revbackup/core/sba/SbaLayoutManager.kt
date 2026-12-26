@@ -67,6 +67,10 @@ data class LocalMetadata(
     val appEnabledState: Int = 0,
     val accessibilityComponents: List<String> = emptyList(),
     val notificationAccessComponents: List<String> = emptyList(),
+    val netpolicyRestrictBackground: Boolean? = null,
+    val netpolicyWhitelist: Boolean? = null,
+    val netpolicyUidMask: Int? = null,
+    val magiskDenyList: List<String> = emptyList(),
     val isProtected: Boolean = false,
     val note: String = "",
     val dateBackup: Long = System.currentTimeMillis(),
@@ -122,6 +126,16 @@ data class LocalMetadata(
         }
         put("accessibilityComponents", JSONArray(accessibilityComponents))
         put("notificationAccessComponents", JSONArray(notificationAccessComponents))
+        if (netpolicyRestrictBackground != null || netpolicyWhitelist != null || netpolicyUidMask != null) {
+            put("netpolicy", JSONObject().apply {
+                if (netpolicyRestrictBackground != null) put("restrict_background", netpolicyRestrictBackground)
+                if (netpolicyWhitelist != null) put("whitelist", netpolicyWhitelist)
+                if (netpolicyUidMask != null) put("uid_policy_mask", netpolicyUidMask)
+            })
+        }
+        if (magiskDenyList.isNotEmpty()) {
+            put("magiskDenyList", JSONArray(magiskDenyList))
+        }
         put("parts", JSONObject().apply {
             parts.forEach { (code, pm) ->
                 put(code, JSONObject().apply {
@@ -181,6 +195,19 @@ data class LocalMetadata(
                 val arr = obj.optJSONArray("notificationAccessComponents")
                 if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i))
             }
+            val npObj = obj.optJSONObject("netpolicy")
+            val npRestrictBg = npObj?.takeIf { it.has("restrict_background") }?.optBoolean("restrict_background")
+            val npWhitelist = npObj?.takeIf { it.has("whitelist") }?.optBoolean("whitelist")
+            val npMask = npObj?.takeIf { it.has("uid_policy_mask") }?.optInt("uid_policy_mask")
+            val denyList = buildList {
+                val arr = obj.optJSONArray("magiskDenyList") ?: obj.optJSONArray("magisk_denylist")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val v = arr.optString(i).trim()
+                        if (v.isNotEmpty()) add(v)
+                    }
+                }
+            }
             val parts = linkedMapOf<String, SbaPartMetadata>()
             val po = obj.optJSONObject("parts")
             if (po != null) {
@@ -217,6 +244,10 @@ data class LocalMetadata(
                 appEnabledState = obj.optInt("appEnabledState", 0),
                 accessibilityComponents = acc,
                 notificationAccessComponents = notif,
+                netpolicyRestrictBackground = npRestrictBg,
+                netpolicyWhitelist = npWhitelist,
+                netpolicyUidMask = npMask,
+                magiskDenyList = denyList,
                 isProtected = obj.optBoolean("protected"),
                 note = obj.optString("note"),
                 dateBackup = obj.optLong("dateBackup"),

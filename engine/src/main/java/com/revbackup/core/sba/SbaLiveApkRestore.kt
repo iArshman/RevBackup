@@ -108,7 +108,8 @@ internal suspend fun SbaLiveEngine.restoreSharedLibsBeforeApk(
     }
 
     /**
-     * Clean root downgrade with `.downgrade` safety APK + CE data backup & rollback.
+     * Clean root downgrade with `.downgrade` safety APK + CE/DE data backup,
+     * `/Android/{data,obb,media}` rename safety, and rollback.
      */
 internal suspend fun SbaLiveEngine.executeCleanRootDowngradeSba(
         store: RevVaultStore,
@@ -122,6 +123,7 @@ internal suspend fun SbaLiveEngine.executeCleanRootDowngradeSba(
         backend: com.revbackup.core.privilege.DaemonBackend,
         grantAllPerms: Boolean,
         willOverwriteCeData: Boolean,
+        willOverwriteDeData: Boolean = false,
         cfg: AppEngineConfig,
         installMutex: Mutex?,
         onProgress: (Int, String, String) -> Unit
@@ -167,21 +169,29 @@ internal suspend fun SbaLiveEngine.executeCleanRootDowngradeSba(
         }
 
         val ceDataPath = "/data/user/$targetUserId/$pkg"
+        val deDataPath = "/data/user_de/$targetUserId/$pkg"
         val safetyDataSba = File(safetyDir, "$pkg.downgrade.sba")
         val ceBytes = RevDaemonClient.measurePathBytes(context, backend, ceDataPath).coerceAtLeast(0L)
-        if (ceBytes > 0L && checkPartSpace(safetyDir, ceBytes, cfg, "Downgrade safety snapshot").isSuccess) {
+        val deBytes = RevDaemonClient.measurePathBytes(context, backend, deDataPath).coerceAtLeast(0L)
+        val safetySources = buildList {
+            if (ceBytes > 0L) add(SbaContainerFormat.DAT_ENTRY_CE to ceDataPath)
+            if (deBytes > 0L) add(SbaContainerFormat.DAT_ENTRY_DE to deDataPath)
+        }
+        val totalSafetyDataBytes = ceBytes + deBytes
+        var safetySnapshotOk = safetySources.isEmpty()
+        if (safetySources.isNotEmpty() && checkPartSpace(safetyDir, totalSafetyDataBytes, cfg, "Downgrade safety snapshot").isSuccess) {
             onProgress(32, "downgrade-safety-backup", pkg)
-            SbaDaemonBridge.packTreesViaFd(
+            val packRes = SbaDaemonBridge.packTreesViaFd(
                 context = context,
                 backend = backend,
-                sourceDirs = listOf(SbaContainerFormat.DAT_ENTRY_CE to ceDataPath),
+                sourceDirs = safetySources,
                 outputArchiveFile = safetyDataSba,
                 excludeCache = true,
                 zstdLevel = SbaContainerFormat.CompressionPreset.FASTEST.zstdLevel,
                 passphrase = "",
                 archiveMetaJson = SbaContainerFormat.buildAppDataMetaJson(
                     packageName = pkg,
-                    entries = listOf(SbaContainerFormat.DAT_ENTRY_CE),
+                    entries = safetySources.map { it.first },
                     encrypted = false,
                     compressionPreset = SbaContainerFormat.CompressionPreset.FASTEST,
                     backupCache = false,
@@ -189,19 +199,64 @@ internal suspend fun SbaLiveEngine.executeCleanRootDowngradeSba(
                     versionName = installedSnap.versionName
                 )
             )
+            safetySnapshotOk = packRes.isSuccess && safetyDataSba.isFile && safetyDataSba.length() > 0L
         }
 
-        suspend fun unpackSafetyCeIfNeeded() {
+        // Preserve /Android/{data,obb,media}/<pkg> via atomic rename before uninstall
+        val renamedExtDirs = mutableListOf<Pair<String, String>>() // orig -> backup
+        val bkpStamp = System.currentTimeMillis()
+        if (RevSecurityGuards.isValidPackageName(pkg)) {
+            val extRoots = listOf(
+                "/data/media/$targetUserId/Android/data/$pkg",
+                "/data/media/$targetUserId/Android/obb/$pkg",
+                "/data/media/$targetUserId/Android/media/$pkg"
+            )
+            for (orig in extRoots) {
+                val bkp = "$orig.revbkp_$bkpStamp"
+                val qOrig = com.revbackup.core.privilege.RootShell.shellSingleQuote(orig)
+                val qBkp = com.revbackup.core.privilege.RootShell.shellSingleQuote(bkp)
+                val mvRes = com.revbackup.core.privilege.RootShell.execRoot(
+                    "if [ -d $qOrig ] && [ ! -e $qBkp ]; then mv $qOrig $qBkp; fi",
+                    timeoutSec = 8
+                )
+                if (mvRes.ok) {
+                    val checkMoved = com.revbackup.core.privilege.RootShell.execRoot("test -d $qBkp", timeoutSec = 5)
+                    if (checkMoved.ok) renamedExtDirs.add(orig to bkp)
+                }
+            }
+        }
+
+        suspend fun restoreRenamedExtDirs() {
+            for ((orig, bkp) in renamedExtDirs) {
+                val qOrig = com.revbackup.core.privilege.RootShell.shellSingleQuote(orig)
+                val qBkp = com.revbackup.core.privilege.RootShell.shellSingleQuote(bkp)
+                com.revbackup.core.privilege.RootShell.execRoot(
+                    "if [ -d $qBkp ]; then rm -rf $qOrig && mv $qBkp $qOrig; fi",
+                    timeoutSec = 10
+                )
+            }
+        }
+
+        suspend fun unpackSafetyDataIfNeeded(forceDe: Boolean) {
             if (!safetyDataSba.isFile || safetyDataSba.length() <= 0L) return
             val uidNow = RevDaemonClient.queryPackageState(context, backend, pkg, targetUserId).optInt("uid", -1)
             if (uidNow <= 0) return
-            val curBytes = RevDaemonClient.measurePathBytes(context, backend, ceDataPath)
-            if (curBytes <= 4096L) {
+            val targets = buildList {
+                if (ceBytes > 0L && (!willOverwriteCeData || forceDe)) {
+                    val curCe = RevDaemonClient.measurePathBytes(context, backend, ceDataPath)
+                    if (curCe <= 4096L) add(SbaContainerFormat.DAT_ENTRY_CE to ceDataPath)
+                }
+                if (deBytes > 0L && (!willOverwriteDeData || forceDe)) {
+                    val curDe = RevDaemonClient.measurePathBytes(context, backend, deDataPath)
+                    if (curDe <= 4096L) add(SbaContainerFormat.DAT_ENTRY_DE to deDataPath)
+                }
+            }
+            if (targets.isNotEmpty()) {
                 SbaDaemonBridge.unpackTreesViaFd(
                     context = context,
                     backend = backend,
                     inputArchiveFile = safetyDataSba,
-                    targets = listOf(SbaContainerFormat.DAT_ENTRY_CE to ceDataPath),
+                    targets = targets,
                     passphrase = "",
                     targetUid = uidNow,
                     targetGid = uidNow,
@@ -212,8 +267,15 @@ internal suspend fun SbaLiveEngine.executeCleanRootDowngradeSba(
         }
 
         onProgress(38, "uninstalling-newer", pkg)
-        val uninstCode = RevDaemonClient.uninstallPackageKeepData(context, backend, pkg, targetUserId)
+        // Full uninstall only when safety CE+DE snapshot succeeded (clears packages.xml versionCode on Android 14+);
+        // otherwise use keep-data uninstall (-k) to protect existing user data.
+        val uninstCode = if (safetySnapshotOk) {
+            RevDaemonClient.uninstallPackage(context, backend, pkg, targetUserId)
+        } else {
+            RevDaemonClient.uninstallPackageKeepData(context, backend, pkg, targetUserId)
+        }
         if (uninstCode != 0) {
+            restoreRenamedExtDirs()
             safetyDir.deleteRecursively()
             return Result.failure(
                 IllegalStateException("ERR_DOWNGRADE_UNINSTALL: Failed to uninstall $pkg for downgrade (exit $uninstCode)")
@@ -229,7 +291,7 @@ internal suspend fun SbaLiveEngine.executeCleanRootDowngradeSba(
                 apkPaths = stagedNewApkPaths,
                 installerPackage = effectiveInstaller,
                 userId = targetUserId,
-                allowDowngrade = true,
+                allowDowngrade = false,
                 grantRuntimePermissions = grantAllPerms
             )
         }
@@ -238,12 +300,11 @@ internal suspend fun SbaLiveEngine.executeCleanRootDowngradeSba(
         if (installRes.optBoolean("ok", false) && afterSnap.installed &&
             (targetVersionCode <= 0L || afterSnap.versionCode <= 0L || afterSnap.versionCode == targetVersionCode)
         ) {
-            if (!willOverwriteCeData) {
-                runCatching { unpackSafetyCeIfNeeded() }
-            }
+            runCatching { unpackSafetyDataIfNeeded(forceDe = false) }
+            restoreRenamedExtDirs()
             safetyDir.deleteRecursively()
             logRestoreItem(store, "INFO", pkg, "Downgraded $pkg cleanly (v${installedSnap.versionCode} -> v$targetVersionCode)")
-            return Result.success("Downgraded $pkg (v${installedSnap.versionCode} -> v$targetVersionCode)")
+            return Result.success("App downgraded to v$targetVersionCode")
         }
 
         val installErr = installRes.optString("message", "downgrade install failed")
@@ -263,13 +324,15 @@ internal suspend fun SbaLiveEngine.executeCleanRootDowngradeSba(
         val rbRes = if (installMutex != null) installMutex.withLock { rbBlock() } else rbBlock()
         val rbSnap = queryInstalledSnapshot(context, pkg, targetUserId, backend)
         return if (rbRes.optBoolean("ok", false) && rbSnap.installed) {
-            runCatching { unpackSafetyCeIfNeeded() }
+            runCatching { unpackSafetyDataIfNeeded(forceDe = true) }
+            restoreRenamedExtDirs()
             safetyDir.deleteRecursively()
             logRestoreItem(store, "WARN", pkg, "Downgrade failed ($installErr); rolled back to v${installedSnap.versionCode}")
             Result.failure(
                 IllegalStateException("ERR_DOWNGRADE_INSTALL: Downgrade of $pkg to v$targetVersionCode failed ($installErr); rolled back safely to v${installedSnap.versionCode}")
             )
         } else {
+            restoreRenamedExtDirs()
             val rbErr = rbRes.optString("message", "rollback failed")
             logRestoreItem(store, "ERROR", pkg, "Downgrade failed ($installErr) and rollback failed ($rbErr); safety copy preserved at ${safetyDir.absolutePath}")
             Result.failure(
@@ -288,6 +351,9 @@ internal suspend fun SbaLiveEngine.restoreAppLocalSbaImpl(
         installerPackage: String = "",
         allowDowngrade: Boolean = false,
         inPlaceDowngrade: Boolean = false,
+        deepSpoof: Boolean = false,
+        allowInteractiveFallback: Boolean = false,
+        isBatchRestore: Boolean = false,
         hasDependentParts: Boolean = false,
         targetUserId: Int = 0,
         installMutex: Mutex? = null,
@@ -388,11 +454,31 @@ internal suspend fun SbaLiveEngine.restoreAppLocalSbaImpl(
                     val backupVc = apkSourceMeta.versionCode
                     val isSameApk = appFile != null && isSameInstalledApk(installedSnap, apkSourceDir, apkSourceMeta, pkg, appFile)
                     val isDowngrade = installedSnap.installed && installedSnap.versionCode > 0L && backupVc > 0L && backupVc < installedSnap.versionCode
-                    val effAllowDowngrade = allowDowngrade || cfg.allowBatchApkDowngrades
+                    val effAllowDowngrade = allowDowngrade || (isBatchRestore && cfg.allowBatchApkDowngrades)
                     val effInPlaceDowngrade = inPlaceDowngrade || cfg.inPlaceApkDowngrades
                     val grantAllOnInstall = silentBackend != null && cfg.runtimePermissionsRestoreMode.equals("all", ignoreCase = true)
+                    val effInstaller = when {
+                        installerPackage.isNotBlank() -> installerPackage
+                        deepSpoof && isDaemonRoot -> com.revbackup.core.daemon.InstallSourceVerifier.PLAY_STORE_PACKAGE
+                        else -> cfg.resolveTargetInstaller(
+                            spoofInstallerRequested = false,
+                            fallbackInstaller = apkSourceMeta.installerPackage
+                        )
+                    }
+                    val playSourceMismatchOnSameApk = isSameApk &&
+                        isDaemonRoot &&
+                        targetUserId == 0 &&
+                        effInstaller == com.revbackup.core.daemon.InstallSourceVerifier.PLAY_STORE_PACKAGE &&
+                        com.revbackup.core.daemon.InstallSourceVerifier.verifyInstalledSource(
+                            context.packageManager,
+                            pkg,
+                            effInstaller
+                        ) != null
+                    if (playSourceMismatchOnSameApk) {
+                        logRestoreItem(store, "INFO", pkg, "Installed APK install source does not match $effInstaller; reinstalling via installer proxy")
+                    }
 
-                    if (isSameApk && !effInPlaceDowngrade) {
+                    if (isSameApk && !effInPlaceDowngrade && !playSourceMismatchOnSameApk) {
                         val msg = "Skipped APK install: identical version & size already installed (v$backupVc)"
                         store.logTask("AppRestoreTask", msg)
                         summaryParts.add(msg)
@@ -443,14 +529,6 @@ internal suspend fun SbaLiveEngine.restoreAppLocalSbaImpl(
                             )
                         }
 
-                        val effInstaller = if (installerPackage.isNotBlank()) {
-                            installerPackage
-                        } else {
-                            cfg.resolveTargetInstaller(
-                                spoofInstallerRequested = false,
-                                fallbackInstaller = apkSourceMeta.installerPackage
-                            )
-                        }
                         val isRawApk = appFile != null && SbaLayoutManager.hasApkZipMagic(appFile)
                         val shizukuCanReadDirect = silentBackend != com.revbackup.core.privilege.DaemonBackend.SHIZUKU ||
                             !appFile?.absolutePath.orEmpty().startsWith("/data/user/")
@@ -482,10 +560,33 @@ internal suspend fun SbaLiveEngine.restoreAppLocalSbaImpl(
                                     )
                                 }
                                 val daemonRes = if (installMutex != null) installMutex.withLock { block() } else block()
+                                val warnMsg = daemonRes.optString("warning", "")
+                                if (warnMsg.isNotBlank()) logRestoreItem(store, "WARN", pkg, warnMsg)
                                 if (daemonRes.optBoolean("ok", false)) {
-                                    Result.success("Installed $pkg silently (raw APK)")
+                                    val via = daemonRes.optString("via", "").ifBlank { "binder" }
+                                    logRestoreItem(store, "INFO", pkg, "Installed $pkg silently via $via (raw APK, installer=$effInstaller)")
+                                    Result.success("App installed")
                                 } else {
-                                    Result.failure(IllegalStateException(daemonRes.optString("message", "Silent APK install failed")))
+                                    val baseErr = daemonRes.optString("message", "Silent APK install failed")
+                                    val abiNote = if (baseErr.contains("NO_MATCHING_ABIS", ignoreCase = true)) {
+                                        com.revbackup.core.installer.ApkRestoreDiagnostics.formatAbiMismatchDetail(
+                                            listOf(appFile),
+                                            Build.SUPPORTED_ABIS.toList()
+                                        )?.let { " [$it]" }.orEmpty()
+                                    } else ""
+                                    val finalErr = "$baseErr$abiNote"
+                                    if (allowInteractiveFallback && targetUserId == 0) {
+                                        logRestoreItem(store, "WARN", pkg, "Silent install failed ($finalErr); trying interactive installer fallback")
+                                        installer.installRawApkFiles(
+                                            packageName = pkg,
+                                            apkEntries = listOf("base.apk" to appFile),
+                                            onProgress = onProgress,
+                                            expectedVersionCode = backupVc,
+                                            installerPackage = effInstaller
+                                        )
+                                    } else {
+                                        Result.failure(IllegalStateException(finalErr))
+                                    }
                                 }
                             }
                         } else {
@@ -515,6 +616,31 @@ internal suspend fun SbaLiveEngine.restoreAppLocalSbaImpl(
                                         stagedApkFiles.addAll(extractApksFromSbaFile(splitsFile, SbaContainerFormat.PART_SPLITS, spPass, stageDir))
                                     }
                                 }
+                                // Filter out split APKs whose versionCode differs from base APK (Swift Backup parity)
+                                if (stagedApkFiles.size > 1 && backupVc > 0L) {
+                                    val baseEntry = stagedApkFiles.first()
+                                    val splitEntries = stagedApkFiles.drop(1)
+                                    val (keptSplits, splitWarnings) = com.revbackup.core.installer.ApkRestoreDiagnostics.filterMismatchedVersionSplits(
+                                        baseVersionCode = backupVc,
+                                        splitEntries = splitEntries,
+                                        readVersionCode = { f ->
+                                            runCatching {
+                                                val info = context.packageManager.getPackageArchiveInfo(f.absolutePath, 0)
+                                                if (info == null) null
+                                                else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+                                                else @Suppress("DEPRECATION") info.versionCode.toLong()
+                                            }.getOrNull()
+                                        }
+                                    )
+                                    for (w in splitWarnings) {
+                                        logRestoreItem(store, "WARN", pkg, w)
+                                    }
+                                    if (keptSplits.size != splitEntries.size) {
+                                        stagedApkFiles.clear()
+                                        stagedApkFiles.add(baseEntry)
+                                        stagedApkFiles.addAll(keptSplits)
+                                    }
+                                }
                                 if (stagedApkFiles.isEmpty()) {
                                     Result.failure(IllegalStateException("ERR_NO_APK: No APK files extracted for $pkg"))
                                 } else if (silentBackend == null) {
@@ -541,29 +667,69 @@ internal suspend fun SbaLiveEngine.restoreAppLocalSbaImpl(
                                         backend = silentBackend,
                                         grantAllPerms = grantAllOnInstall,
                                         willOverwriteCeData = "data" in wantedKeys && SbaLayoutManager.findPartFile(dir, SbaContainerFormat.PART_DAT, pkg) != null,
+                                        willOverwriteDeData = "data_de" in wantedKeys && SbaLayoutManager.findPartFile(dir, SbaContainerFormat.PART_DAT, pkg) != null,
                                         cfg = cfg,
                                         installMutex = installMutex,
                                         onProgress = onProgress
                                     )
                                 } else {
-                                    val paths = stagedApkFiles.map { it.second.absolutePath }
-                                    val block = suspend {
-                                        RevDaemonClient.installApks(
-                                            context = context,
-                                            backend = silentBackend,
-                                            packageName = pkg,
-                                            apkPaths = paths,
-                                            installerPackage = effInstaller,
-                                            userId = targetUserId,
-                                            allowDowngrade = isDowngrade && effAllowDowngrade,
-                                            grantRuntimePermissions = grantAllOnInstall
-                                        )
+                                    suspend fun runSilentInstall(entries: List<Pair<String, File>>): org.json.JSONObject {
+                                        val paths = entries.map { it.second.absolutePath }
+                                        val block = suspend {
+                                            RevDaemonClient.installApks(
+                                                context = context,
+                                                backend = silentBackend,
+                                                packageName = pkg,
+                                                apkPaths = paths,
+                                                installerPackage = effInstaller,
+                                                userId = targetUserId,
+                                                allowDowngrade = isDowngrade && effAllowDowngrade,
+                                                grantRuntimePermissions = grantAllOnInstall
+                                            )
+                                        }
+                                        return if (installMutex != null) installMutex.withLock { block() } else block()
                                     }
-                                    val daemonRes = if (installMutex != null) installMutex.withLock { block() } else block()
+                                    var activeEntries = stagedApkFiles.toList()
+                                    var daemonRes = runSilentInstall(activeEntries)
+                                    if (!daemonRes.optBoolean("ok", false) && activeEntries.size > 1) {
+                                        val firstErr = daemonRes.optString("message", "")
+                                        val badSplit = com.revbackup.core.installer.ApkRestoreDiagnostics.extractFailingSplitName(
+                                            errorMessage = firstErr,
+                                            stagedSplitNames = activeEntries.drop(1).map { it.first }
+                                        )
+                                        if (badSplit != null) {
+                                            logRestoreItem(store, "WARN", pkg, "Excluding failing split $badSplit and retrying install once")
+                                            activeEntries = activeEntries.filterNot { it.first == badSplit }
+                                            daemonRes = runSilentInstall(activeEntries)
+                                        }
+                                    }
+                                    val warnMsg = daemonRes.optString("warning", "")
+                                    if (warnMsg.isNotBlank()) logRestoreItem(store, "WARN", pkg, warnMsg)
                                     if (daemonRes.optBoolean("ok", false)) {
-                                        Result.success("Installed $pkg silently (${paths.size} APK(s))")
+                                        val via = daemonRes.optString("via", "").ifBlank { "binder" }
+                                        logRestoreItem(store, "INFO", pkg, "Installed $pkg silently via $via (${activeEntries.size} APK(s), installer=$effInstaller)")
+                                        Result.success(if (activeEntries.size > 1) "App installed (${activeEntries.size} APKs)" else "App installed")
                                     } else {
-                                        Result.failure(IllegalStateException(daemonRes.optString("message", "Silent APK install failed")))
+                                        val baseErr = daemonRes.optString("message", "Silent APK install failed")
+                                        val abiNote = if (baseErr.contains("NO_MATCHING_ABIS", ignoreCase = true)) {
+                                            com.revbackup.core.installer.ApkRestoreDiagnostics.formatAbiMismatchDetail(
+                                                activeEntries.map { it.second },
+                                                Build.SUPPORTED_ABIS.toList()
+                                            )?.let { " [$it]" }.orEmpty()
+                                        } else ""
+                                        val finalErr = "$baseErr$abiNote"
+                                        if (allowInteractiveFallback && targetUserId == 0) {
+                                            logRestoreItem(store, "WARN", pkg, "Silent install failed ($finalErr); trying interactive installer fallback")
+                                            installer.installRawApkFiles(
+                                                packageName = pkg,
+                                                apkEntries = activeEntries,
+                                                onProgress = onProgress,
+                                                expectedVersionCode = backupVc,
+                                                installerPackage = effInstaller
+                                            )
+                                        } else {
+                                            Result.failure(IllegalStateException(finalErr))
+                                        }
                                     }
                                 }
                             } finally {

@@ -217,6 +217,27 @@ internal fun RevDaemonImpl.unpackArchiveFromFdImpl(
                 names.add(o.getString("entry"))
                 dirs.add(resolved)
             }
+            if (req.optBoolean("cleanRestore", false)) {
+                val allowedPrefixes = listOf(
+                    "/data/user/", "/data/user_de/", "/data/data/",
+                    "/data/media/", "/storage/emulated/"
+                )
+                for (targetPath in dirs) {
+                    val safePrefix = allowedPrefixes.any { targetPath.startsWith(it) && targetPath.length > it.length + 3 }
+                    if (!safePrefix) continue
+                    val targetDir = File(targetPath)
+                    val isPrivateAppRoot = targetPath.startsWith("/data/user/") ||
+                        targetPath.startsWith("/data/user_de/") ||
+                        targetPath.startsWith("/data/data/")
+                    if (targetDir.isDirectory && !com.revbackup.core.archive.RevPosixFs.isSymlink(targetDir)) {
+                        targetDir.listFiles()?.forEach { child ->
+                            // Never wipe installd-created native lib symlink inside private app data roots
+                            if (isPrivateAppRoot && child.name == "lib") return@forEach
+                            runCatching { deletePathNoFollow(child) }
+                        }
+                    }
+                }
+            }
             val handle = com.revbackup.core.sba.RevNativeBridge.nativeCreateProgressHandle()
             val startNs = System.nanoTime()
             try {
@@ -389,4 +410,15 @@ internal fun RevDaemonImpl.listArchiveEntriesPageImpl(
         }
         errorJson(code, msg)
     }
+}
+
+private fun deletePathNoFollow(target: File) {
+    if (com.revbackup.core.archive.RevPosixFs.isSymlink(target) || !target.isDirectory) {
+        target.delete()
+        return
+    }
+    target.listFiles()?.forEach { child ->
+        deletePathNoFollow(child)
+    }
+    target.delete()
 }

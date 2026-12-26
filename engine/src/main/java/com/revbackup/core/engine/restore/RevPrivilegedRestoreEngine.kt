@@ -97,9 +97,16 @@ internal suspend fun RevPrivilegedAppEngine.restoreAppWithOutcomesImpl(
             backend = backend,
             installer = installer,
             spoofInstaller = spoofInstaller,
+            systemManager = systemManager,
             includeSsaid = includeSsaid,
+            includeNetpolicy = includeNetpolicy,
+            deepSpoof = deepSpoof,
+            asSystem = asSystem,
+            cleanRestore = cleanRestore,
             allowDowngrade = allowDowngrade,
             inPlaceDowngrade = inPlaceDowngrade,
+            includeMagiskDenyList = includeMagiskDenyList,
+            allowInteractiveFallback = allowInteractiveFallback,
             isBatchRestore = isBatchRestore,
             targetUserIdOverride = targetUserIdOverride,
             installMutex = installMutex,
@@ -138,7 +145,11 @@ internal suspend fun RevPrivilegedAppEngine.restoreAppWithOutcomesImpl(
         manifest.optInt("user_id", manifest.optInt("user", 0))
     }
     val originalInstaller = manifest.optString("installer_package", "")
-    val targetInstaller = cfg.resolveTargetInstaller(spoofInstaller, originalInstaller)
+    val targetInstaller = if (deepSpoof && backend == com.revbackup.core.privilege.DaemonBackend.ROOT && !spoofInstaller && originalInstaller.isBlank()) {
+        com.revbackup.core.daemon.InstallSourceVerifier.PLAY_STORE_PACKAGE
+    } else {
+        cfg.resolveTargetInstaller(spoofInstaller, originalInstaller)
+    }
     val effectiveSelectedItems = if (selectedItems.isEmpty()) setOf(BackupItemType.APK) else selectedItems
     val wantedKeys = effectiveSelectedItems.map { it.apiKey }.toSet()
 
@@ -161,7 +172,7 @@ internal suspend fun RevPrivilegedAppEngine.restoreAppWithOutcomesImpl(
             installer = installer,
             silentBackend = backend,
             installerPackage = targetInstaller,
-            allowDowngrade = allowDowngrade || cfg.allowBatchApkDowngrades,
+            allowDowngrade = allowDowngrade || (isBatchRestore && cfg.allowBatchApkDowngrades),
             inPlaceDowngrade = inPlaceDowngrade || cfg.inPlaceApkDowngrades,
             allowInteractiveFallback = allowInteractiveFallback,
             skipUnavailablePlanning = true,

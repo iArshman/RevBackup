@@ -34,6 +34,49 @@ internal fun RevDaemonImpl.installApksWithOptionsImpl(
     }
     return synchronized(apkInstallLock) {
         runCatching {
+        var proxyWarning = ""
+        if (isActualRootUid() && !allowDowngrade && installerPackage == InstallSourceVerifier.PLAY_STORE_PACKAGE) {
+            val proxyStartNs = System.nanoTime()
+            when (
+                val proxyRes = RevDaemonInstallerProxyHelper.tryInstallAsInstallerUid(
+                    packageName = packageName,
+                    apkFiles = files,
+                    installerPackage = installerPackage,
+                    userId = userId,
+                    allowDowngrade = allowDowngrade,
+                    grantRuntimePermissions = grantRuntimePermissions,
+                    hostApkClasspath = hostApkClasspath
+                )
+            ) {
+                is RevDaemonInstallerProxyHelper.ProxyAttemptResult.Success -> {
+                    val proxyMs = (System.nanoTime() - proxyStartNs) / 1_000_000L
+                    return JSONObject()
+                        .put("ok", true)
+                        .put("via", "uid-proxy")
+                        .put("message", proxyRes.message)
+                        .put("timings", JSONObject().put("uid_proxy_ms", proxyMs))
+                        .toString()
+                }
+                is RevDaemonInstallerProxyHelper.ProxyAttemptResult.PackageInstallerFailure -> {
+                    val piMsg = proxyRes.message
+                    if (userId > 0 && piMsg.contains("DOWNGRADE", ignoreCase = true)) {
+                        val existRes = RevDaemonSystemOps.installExistingForUser(packageName, userId)
+                        if (existRes.optBoolean("ok", false)) {
+                            return JSONObject()
+                                .put("ok", true)
+                                .put("via", "install-existing-downgrade")
+                                .put("warning", "Downgrade rejected for user $userId; kept existing package so data restore can proceed")
+                                .put("message", "Kept existing $packageName for user $userId after downgrade rejection")
+                                .toString()
+                        }
+                    }
+                    return errorJson("ERR_INSTALL_COMMIT", piMsg)
+                }
+                is RevDaemonInstallerProxyHelper.ProxyAttemptResult.Fallback -> {
+                    proxyWarning = proxyRes.reason
+                }
+            }
+        }
         // Fast path: direct in-process IPackageInstaller Binder session
         // with ZERO `pm` subprocess spawns and ZERO subprocess stdin pipes!
         val binderTimings = linkedMapOf<String, Long>()
@@ -61,8 +104,20 @@ internal fun RevDaemonImpl.installApksWithOptionsImpl(
                 return JSONObject()
                     .put("ok", true)
                     .put("message", "Installed $packageName silently ($modeLabel-binder, user $userId)")
+                    .apply { if (proxyWarning.isNotBlank()) put("warning", proxyWarning) }
                     .put("timings", tJson)
                     .toString()
+            }
+            if (userId > 0 && msg.contains("DOWNGRADE", ignoreCase = true)) {
+                val existRes = RevDaemonSystemOps.installExistingForUser(packageName, userId)
+                if (existRes.optBoolean("ok", false)) {
+                    return JSONObject()
+                        .put("ok", true)
+                        .put("via", "install-existing-downgrade")
+                        .put("warning", "Downgrade rejected for user $userId; kept existing package so data restore can proceed")
+                        .put("message", "Kept existing $packageName for user $userId after downgrade rejection")
+                        .toString()
+                }
             }
             val pkgState = RevDaemonSystemOps.queryPackageState(packageName, userId)
             if (pkgState.optBoolean("hidden", false) && !pkgState.optBoolean("installed", false)) {
@@ -126,10 +181,14 @@ internal fun RevDaemonImpl.installApksWithOptionsImpl(
         }
         if (sessionId == null) {
             useNativeCmd = false
-            val retryPm = RevDaemonSystemOps.runFixedProcess(buildCreateCmd(false, false), 30)
-            createCode = retryPm.first
-            createOut = retryPm.second
-            sessionId = Regex("\\[(\\d+)]").find(createOut)?.groupValues?.get(1)
+            for (attempt in 0 until 3) {
+                val retryPm = RevDaemonSystemOps.runFixedProcess(buildCreateCmd(false, false), 30)
+                createCode = retryPm.first
+                createOut = retryPm.second
+                sessionId = Regex("\\[(\\d+)]").find(createOut)?.groupValues?.get(1)
+                if (sessionId != null) break
+                if (attempt < 2) runCatching { Thread.sleep(250L * (attempt + 1)) }
+            }
         }
         if (sessionId == null) {
             return errorJson("ERR_INSTALL_CREATE", "install-create failed ($createCode): $createOut")
@@ -192,9 +251,21 @@ internal fun RevDaemonImpl.installApksWithOptionsImpl(
             JSONObject()
                 .put("ok", true)
                 .put("message", "Installed $packageName silently ($modeLabel, user $userId)")
+                .apply { if (proxyWarning.isNotBlank()) put("warning", proxyWarning) }
                 .put("timings", shellTimings)
                 .toString()
         } else {
+            if (userId > 0 && commitOut.contains("DOWNGRADE", ignoreCase = true)) {
+                val existRes = RevDaemonSystemOps.installExistingForUser(packageName, userId)
+                if (existRes.optBoolean("ok", false)) {
+                    return JSONObject()
+                        .put("ok", true)
+                        .put("via", "install-existing-downgrade")
+                        .put("warning", "Downgrade rejected for user $userId; kept existing package so data restore can proceed")
+                        .put("message", "Kept existing $packageName for user $userId after downgrade rejection")
+                        .toString()
+                }
+            }
             val pkgState = RevDaemonSystemOps.queryPackageState(packageName, userId)
             if (pkgState.optBoolean("hidden", false) && !pkgState.optBoolean("installed", false)) {
                 val existRes = RevDaemonSystemOps.installExistingForUser(packageName, userId)

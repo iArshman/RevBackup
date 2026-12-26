@@ -13,6 +13,14 @@ class RevRootService : RootService() {
         val appUid = runCatching { applicationInfo.uid }.getOrDefault(-1)
             .takeIf { it > 0 }
             ?: RevDaemonImpl.resolveRevBackupUidFromPackagesList()
-        return RevDaemonImpl("root", appUid)
+        val hostClasspath = runCatching {
+            buildList {
+                applicationInfo.sourceDir?.takeIf { it.isNotBlank() }?.let(::add)
+                applicationInfo.splitSourceDirs?.forEach { p ->
+                    if (!p.isNullOrBlank()) add(p)
+                }
+            }.joinToString(":")
+        }.getOrDefault("")
+        return RevDaemonImpl("root", appUid, hostClasspath)
     }
 }

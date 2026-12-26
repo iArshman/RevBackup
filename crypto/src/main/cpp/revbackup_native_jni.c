@@ -1,6 +1,16 @@
 #include <jni.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
 #include "sba_crypto.h"
 #include "sba_tar_fd.h"
 
@@ -256,4 +266,244 @@ Java_com_revbackup_core_sba_RevNativeBridge_nativeUnpackFdToTree(
     free_cstr_array(tdirs, tc);
     free_cstr_array(enames, ec);
     return (jint)rc;
+}
+
+static int64_t monotonic_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+}
+
+static char **copy_jstring_null_terminated(JNIEnv *env, jobjectArray arr) {
+    if (!arr) return NULL;
+    jsize n = (*env)->GetArrayLength(env, arr);
+    if (n <= 0 || n > 1024) return NULL;
+    char **out = (char **)calloc((size_t)n + 1, sizeof(char *));
+    if (!out) return NULL;
+    for (jsize i = 0; i < n; i++) {
+        jstring s = (jstring)(*env)->GetObjectArrayElement(env, arr, i);
+        if (!s) {
+            out[i] = strdup("");
+        } else {
+            const char *u = (*env)->GetStringUTFChars(env, s, NULL);
+            out[i] = u ? strdup(u) : strdup("");
+            if (u) (*env)->ReleaseStringUTFChars(env, s, u);
+            (*env)->DeleteLocalRef(env, s);
+        }
+        if (!out[i]) {
+            for (jsize j = 0; j < i; j++) free(out[j]);
+            free(out);
+            return NULL;
+        }
+    }
+    out[n] = NULL;
+    return out;
+}
+
+static void free_null_terminated(char **arr) {
+    if (!arr) return;
+    for (size_t i = 0; arr[i] != NULL; i++) free(arr[i]);
+    free(arr);
+}
+
+/*
+ * Spawns `/system/bin/app_process*` directly under an application UID/GID via
+ * `fork() -> setgroups(0, NULL) -> setresgid() -> setresuid() -> execve()`,
+ * ensuring kernel `f_cred` is already `uid` BEFORE `app_process` opens `/dev/binder`.
+ *
+ * Security invariants:
+ * - Only `/system/bin/app_process*` paths are permitted (never arbitrary executables).
+ * - Only application UIDs (`>= 10000`) are permitted (never root/system/shell).
+ * - Zero heap allocations or JNI calls between `fork()` and `execve()`.
+ *
+ * Returns `"<exitCode>\n<combined stdout+stderr>"`, or NULL on hard fork/pipe error.
+ */
+JNIEXPORT jstring JNICALL
+Java_com_revbackup_core_sba_RevNativeBridge_nativeExecAppProcessAsUid(
+    JNIEnv *env, jclass clazz,
+    jint uid,
+    jint gid,
+    jstring execPath,
+    jobjectArray argvArr,
+    jobjectArray envpArr,
+    jint timeoutSec) {
+    (void)clazz;
+    if (!execPath || !argvArr || !envpArr) return NULL;
+    if (uid < 10000 || gid < 10000) return NULL;
+
+    const char *rawExec = (*env)->GetStringUTFChars(env, execPath, NULL);
+    if (!rawExec) return NULL;
+    char *c_exec = strdup(rawExec);
+    (*env)->ReleaseStringUTFChars(env, execPath, rawExec);
+    if (!c_exec) return NULL;
+
+    const char *allowedPrefix = "/system/bin/app_process";
+    if (strncmp(c_exec, allowedPrefix, strlen(allowedPrefix)) != 0 ||
+        strstr(c_exec, "..") != NULL) {
+        free(c_exec);
+        return NULL;
+    }
+
+    char **c_argv = copy_jstring_null_terminated(env, argvArr);
+    char **c_envp = copy_jstring_null_terminated(env, envpArr);
+    if (!c_argv || !c_envp) {
+        free_null_terminated(c_argv);
+        free_null_terminated(c_envp);
+        free(c_exec);
+        return NULL;
+    }
+
+    int pipefd[2];
+    if (pipe2(pipefd, O_CLOEXEC) != 0) {
+        free_null_terminated(c_argv);
+        free_null_terminated(c_envp);
+        free(c_exec);
+        return NULL;
+    }
+
+    long maxFd = sysconf(_SC_OPEN_MAX);
+    if (maxFd < 256) maxFd = 256;
+    if (maxFd > 4096) maxFd = 4096;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        free_null_terminated(c_argv);
+        free_null_terminated(c_envp);
+        free(c_exec);
+        return NULL;
+    }
+
+    if (pid == 0) {
+        /* Child process: async-signal-safe syscalls ONLY until execve! */
+        int dn = open("/dev/null", O_RDONLY);
+        if (dn >= 0) {
+            dup2(dn, STDIN_FILENO);
+            if (dn > STDERR_FILENO) close(dn);
+        }
+        dup2(pipefd[1], STDOUT_FILENO);
+        dup2(pipefd[1], STDERR_FILENO);
+
+        for (int fd = 3; fd < (int)maxFd; fd++) {
+            close(fd);
+        }
+
+        signal(SIGPIPE, SIG_DFL);
+        signal(SIGINT, SIG_DFL);
+        signal(SIGTERM, SIG_DFL);
+        signal(SIGCHLD, SIG_DFL);
+
+        if (setgroups(0, NULL) != 0) {
+            const char *msg = "REVPROXY_ENV_ERR:native setgroups(0) failed\n";
+            (void)write(STDERR_FILENO, msg, strlen(msg));
+            _exit(126);
+        }
+        if (setresgid((gid_t)gid, (gid_t)gid, (gid_t)gid) != 0) {
+            const char *msg = "REVPROXY_ENV_ERR:native setresgid failed\n";
+            (void)write(STDERR_FILENO, msg, strlen(msg));
+            _exit(126);
+        }
+        if (setresuid((uid_t)uid, (uid_t)uid, (uid_t)uid) != 0) {
+            const char *msg = "REVPROXY_ENV_ERR:native setresuid failed\n";
+            (void)write(STDERR_FILENO, msg, strlen(msg));
+            _exit(126);
+        }
+
+        execve(c_exec, c_argv, c_envp);
+        const char *emsg = "REVPROXY_ENV_ERR:native execve app_process failed\n";
+        (void)write(STDERR_FILENO, emsg, strlen(emsg));
+        _exit(127);
+    }
+
+    /* Parent process */
+    close(pipefd[1]);
+    int flags = fcntl(pipefd[0], F_GETFL, 0);
+    if (flags >= 0) fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
+
+    int boundedTimeout = timeoutSec;
+    if (boundedTimeout < 5) boundedTimeout = 5;
+    if (boundedTimeout > 600) boundedTimeout = 600;
+    int64_t deadline = monotonic_ms() + (int64_t)boundedTimeout * 1000LL;
+
+    const size_t maxCapture = 128 * 1024;
+    char *outBuf = (char *)malloc(maxCapture + 64);
+    size_t outLen = 0;
+    int timedOut = 0;
+
+    if (outBuf) {
+        char tmp[4096];
+        for (;;) {
+            int64_t now = monotonic_ms();
+            int64_t rem = deadline - now;
+            if (rem <= 0) {
+                timedOut = 1;
+                break;
+            }
+            int pollMs = (rem > 1000) ? 1000 : (int)rem;
+            struct pollfd pfd;
+            pfd.fd = pipefd[0];
+            pfd.events = POLLIN | POLLHUP | POLLERR;
+            pfd.revents = 0;
+            int pr = poll(&pfd, 1, pollMs);
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (pr == 0) continue;
+            ssize_t n = read(pipefd[0], tmp, sizeof(tmp));
+            if (n > 0) {
+                if (outLen < maxCapture) {
+                    size_t take = (size_t)n;
+                    if (outLen + take > maxCapture) take = maxCapture - outLen;
+                    memcpy(outBuf + outLen, tmp, take);
+                    outLen += take;
+                }
+            } else if (n == 0) {
+                break;
+            } else {
+                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) continue;
+                break;
+            }
+        }
+        outBuf[outLen] = '\0';
+    }
+    close(pipefd[0]);
+
+    if (timedOut) {
+        kill(pid, SIGKILL);
+    }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) break;
+    }
+
+    int exitCode = -1;
+    if (timedOut) {
+        exitCode = 124;
+    } else if (WIFEXITED(status)) {
+        exitCode = WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        exitCode = 128 + WTERMSIG(status);
+    }
+
+    char header[32];
+    int hlen = snprintf(header, sizeof(header), "%d\n", exitCode);
+    size_t totalLen = (size_t)(hlen > 0 ? hlen : 0) + outLen;
+    char *combined = (char *)malloc(totalLen + 1);
+    jstring result = NULL;
+    if (combined) {
+        if (hlen > 0) memcpy(combined, header, (size_t)hlen);
+        if (outBuf && outLen > 0) memcpy(combined + (hlen > 0 ? hlen : 0), outBuf, outLen);
+        combined[totalLen] = '\0';
+        result = (*env)->NewStringUTF(env, combined);
+        free(combined);
+    }
+
+    free(outBuf);
+    free_null_terminated(c_argv);
+    free_null_terminated(c_envp);
+    free(c_exec);
+    return result;
 }

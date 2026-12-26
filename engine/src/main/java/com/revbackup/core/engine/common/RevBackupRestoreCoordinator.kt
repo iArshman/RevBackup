@@ -701,7 +701,7 @@ internal class RevBackupRestoreCoordinator(
                 }
             } else {
                 val (privilege, backend) = resolvePrivilegeAndBackend()
-                when (val r = runRestoreUseCase.invokeWithOutcomes(request, privilege, backend, allowInteractiveFallback = true, onProgress = progressCb)) {
+                when (val r = runRestoreUseCase.invokeWithOutcomes(request, privilege, backend, allowInteractiveFallback = (backend == null), onProgress = progressCb)) {
                     is RevResult.Ok -> Result.success(r.value)
                     is RevResult.Err -> Result.failure(IllegalStateException("${r.error.code}: ${r.error.message}"))
                 }
@@ -865,7 +865,7 @@ internal class RevBackupRestoreCoordinator(
                                 }
                                 val effIncludeSsaid = (includeSsaid || cfgForBatch.includeSsaidDefault) &&
                                     (ssaidPackages.isEmpty() || rec.packageName in ssaidPackages)
-                                val effIncludeNetpolicy = includeNetpolicy || cfgForBatch.includeNetpolicyDefault
+                                val effIncludeNetpolicy = includeNetpolicy || cfgForBatch.restoreSpecialDataDefault || cfgForBatch.includeNetpolicyDefault
                                 val effSpoofInstaller = cfgForBatch.forcePlayStoreInstaller || cfgForBatch.spoofInstallerDefault
                                 val res = if (backend != null && (isRooted || needsPrivilegedRestore || isRevCoreMf)) {
                                     privilegedAppEngine.restoreAppWithOutcomes(
@@ -879,9 +879,10 @@ internal class RevBackupRestoreCoordinator(
                                         includeSsaid = effIncludeSsaid,
                                         includeNetpolicy = effIncludeNetpolicy,
                                         deepSpoof = deepSpoof,
+                                        cleanRestore = isRooted,
                                         allowDowngrade = allowDowngrade || cfgForBatch.allowBatchApkDowngrades,
                                         inPlaceDowngrade = inPlaceDowngrade || cfgForBatch.inPlaceApkDowngrades,
-                                        includeMagiskDenyList = includeMagiskDenyList || cfgForBatch.includeMagiskDenyList,
+                                        includeMagiskDenyList = includeMagiskDenyList || (cfgForBatch.restoreSpecialDataDefault && cfgForBatch.includeMagiskDenyList),
                                         allowInteractiveFallback = false,
                                         isBatchRestore = true,
                                         targetUserIdOverride = batchTargetUserId,

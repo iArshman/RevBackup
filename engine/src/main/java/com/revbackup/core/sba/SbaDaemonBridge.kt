@@ -134,6 +134,7 @@ object SbaDaemonBridge {
         targetGid: Int = -1,
         cacheGid: Int = -1,
         restoreSelinux: Boolean = false,
+        cleanRestore: Boolean = false,
         onProgress: (percent: Int, bytes: Long, entries: Long) -> Unit = { _, _, _ -> }
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
         var lastErr: Throwable? = null
@@ -149,6 +150,7 @@ object SbaDaemonBridge {
                         put("targetGid", targetGid)
                         put("cacheGid", cacheGid)
                         put("restoreSelinux", restoreSelinux)
+                        if (cleanRestore) put("cleanRestore", true)
                         put("roots", JSONArray().apply {
                             targets.forEach { (entry, dir) ->
                                 put(JSONObject().apply {

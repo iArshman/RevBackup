@@ -244,7 +244,7 @@ internal fun BatchBackupOptionsSheet(
     var selectedItems by remember(isRooted) {
         mutableStateOf(
             if (isRooted) setOf(BackupItemType.APK, BackupItemType.DATA)
-            else setOf(BackupItemType.APK, BackupItemType.MEDIA)
+            else setOf(BackupItemType.APK)
         )
     }
     var destId by remember(initialDestId, destinations) {
@@ -406,7 +406,7 @@ internal fun AppsBatchRestoreOptionsSheet(
     var selectedItems by remember(isRooted) {
         mutableStateOf(
             if (isRooted) setOf(BackupItemType.APK, BackupItemType.DATA)
-            else setOf(BackupItemType.APK, BackupItemType.MEDIA)
+            else setOf(BackupItemType.APK)
         )
     }
     var showHelp by remember { mutableStateOf(false) }

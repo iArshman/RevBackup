@@ -139,7 +139,7 @@ fun AppDetailScreen(
             custom ?: if (isRooted) {
                 setOf(BackupItemType.APK, BackupItemType.DATA)
             } else {
-                setOf(BackupItemType.APK, BackupItemType.MEDIA)
+                setOf(BackupItemType.APK)
             }
         )
     }

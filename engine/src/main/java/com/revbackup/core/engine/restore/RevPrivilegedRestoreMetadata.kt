@@ -418,9 +418,24 @@ internal suspend fun RevPrivilegedAppEngine.restorePostInstallMetadataImpl(
         val t0 = System.currentTimeMillis()
         runCatching {
             val desiredInstaller = if (spoofInstaller) "com.android.vending" else originalInstaller.ifBlank { "com.android.vending" }
-            val res = RevDaemonClient.setInstallSource(context, backend, pkg, desiredInstaller)
-            if (!res.optBoolean("ok", false)) {
-                error(res.optString("message", "Failed to set install source to $desiredInstaller"))
+            val preMismatch = com.revbackup.core.daemon.InstallSourceVerifier.verifyInstalledSource(
+                context.packageManager,
+                pkg,
+                desiredInstaller
+            )
+            if (preMismatch != null) {
+                val res = RevDaemonClient.setInstallSource(context, backend, pkg, desiredInstaller)
+                if (!res.optBoolean("ok", false)) {
+                    error(res.optString("message", "Failed to set install source to $desiredInstaller"))
+                }
+                val postMismatch = com.revbackup.core.daemon.InstallSourceVerifier.verifyInstalledSource(
+                    context.packageManager,
+                    pkg,
+                    desiredInstaller
+                )
+                if (postMismatch != null) {
+                    store.logTask("AppRestoreTask", "$pkg: $postMismatch", level = "WARN", category = "restore")
+                }
             }
             extraSummary.add("install-source")
         }.onSuccess {

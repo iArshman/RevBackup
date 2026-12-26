@@ -561,7 +561,7 @@ data class AppEngineConfig(
     val allowBatchApkDowngrades: Boolean = false,
     val inPlaceApkDowngrades: Boolean = false,
     val forcePlayStoreInstaller: Boolean = false,
-    val includeMagiskDenyList: Boolean = false,
+    val includeMagiskDenyList: Boolean = true,
     val perPartSizeLimits: PerPartSizeLimits = PerPartSizeLimits(),
     val appLabelConfigs: List<AppLabelConfig> = emptyList(),
     val runtimePermissionsRestoreMode: String = "backed_up", // backed_up | all | none

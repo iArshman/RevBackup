@@ -626,14 +626,14 @@ fun RevBackupViewModel.startQuickBatchRestore(selectedParts: Set<BackupItemType>
     startBatchRestoreForSelected(
         passphrase = "",
         spoofInstaller = rooted && (cfg.forcePlayStoreInstaller || cfg.spoofInstallerDefault),
-        includeSsaid = false,
+        includeSsaid = rooted && cfg.includeSsaidDefault,
         ssaidPackages = emptyList(),
         includeNetpolicy = rooted && cfg.restoreSpecialDataDefault,
         dataOnly = !expanded.contains(BackupItemType.APK) && expanded.any { it != BackupItemType.APK },
         customItems = expanded,
         allowDowngrade = cfg.allowBatchApkDowngrades,
         inPlaceDowngrade = rooted && cfg.inPlaceApkDowngrades,
-        includeMagiskDenyList = rooted && cfg.includeMagiskDenyList
+        includeMagiskDenyList = rooted && cfg.restoreSpecialDataDefault && cfg.includeMagiskDenyList
     )
 }
 

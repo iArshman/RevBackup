@@ -25,7 +25,8 @@ import java.io.File
  */
 class RevDaemonImpl(
     internal val modeLabel: String,
-    expectedCallerUid: Int = resolveRevBackupUidFromPackagesList()
+    expectedCallerUid: Int = resolveRevBackupUidFromPackagesList(),
+    internal val hostApkClasspath: String = ""
 ) : IRevDaemon.Stub() {
 
     @Volatile

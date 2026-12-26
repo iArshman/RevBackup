@@ -734,8 +734,8 @@ fun SpecialDataCatalogScreen(
                         iconBg = vault.dangerContainer,
                         iconTint = vault.onDangerContainer,
                         position = ConnectedGroupPosition.BOTTOM,
-                        enabled = isRooted,
-                        toggleChecked = config.includeMagiskDenyList,
+                        enabled = isRooted && config.restoreSpecialDataDefault,
+                        toggleChecked = config.restoreSpecialDataDefault && config.includeMagiskDenyList,
                         onToggleChange = { enabled ->
                             onUpdateConfig { it.copy(includeMagiskDenyList = enabled) }
                         },

@@ -118,45 +118,6 @@ internal fun SheetPartPill(
     }
 }
 
-@Composable
-internal fun CompactAdvancedSwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    emphasized: Boolean = false
-) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 42.dp)
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.5.sp,
-                lineHeight = 16.sp,
-                fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal
-            ),
-            color = cs.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp)
-        )
-        RevBackupSwitch(
-            checked = checked,
-            onCheckedChange = null
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AppRestoreBottomSheet(
@@ -171,18 +132,6 @@ internal fun AppRestoreBottomSheet(
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var passphrase by remember { mutableStateOf("") }
-    var testOnly by remember { mutableStateOf(false) }
-    var dataOnly by remember { mutableStateOf(false) }
-    var spoofInstaller by remember(engineConfig.forcePlayStoreInstaller) { mutableStateOf(engineConfig.forcePlayStoreInstaller) }
-    var deepSpoof by remember { mutableStateOf(false) }
-    var cleanRestore by remember { mutableStateOf(false) }
-    var asSystem by remember { mutableStateOf(false) }
-    var includeSsaid by remember { mutableStateOf(false) }
-    var includeNetpolicy by remember { mutableStateOf(false) }
-    var allowDowngrade by remember { mutableStateOf(false) }
-    var inPlaceDowngrade by remember { mutableStateOf(false) }
-    var includeMagiskDenyList by remember { mutableStateOf(true) }
-    var showAdvanced by remember { mutableStateOf(false) }
     var showPartsHelp by remember { mutableStateOf(false) }
 
     fun isItemSelectableInMode(item: BackupItemType): Boolean =
@@ -325,183 +274,32 @@ internal fun AppRestoreBottomSheet(
                 )
             }
 
-            // 2. Compact collapsible Advanced options (crisp smaller typography, zero switch overlap!)
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = cs.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 52.dp)
-                            .clickable { showAdvanced = !showAdvanced }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(cs.primary.copy(alpha = 0.14f).compositeOver(cs.surfaceContainer)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = null,
-                                tint = cs.primary,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            Text(
-                                text = "Advanced options",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = cs.onSurface
-                            )
-                            Text(
-                                text = when {
-                                    testOnly -> "Verify archive only"
-                                    !isRooted -> "Standard APK & media restore"
-                                    dataOnly -> "Data-only (keep current APK)"
-                                    cleanRestore -> "Clean wipe & restore"
-                                    spoofInstaller -> "Play Store installer"
-                                    else -> "Standard restore"
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (showAdvanced) "Collapse advanced options" else "Expand advanced options",
-                            tint = cs.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    AnimatedVisibility(visible = showAdvanced) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(bottom = 6.dp),
-                                thickness = 0.5.dp,
-                                color = cs.outlineVariant.copy(alpha = 0.4f)
-                            )
-                            CompactAdvancedSwitchRow(
-                                title = "Verify backup only (no changes)",
-                                checked = testOnly,
-                                onCheckedChange = { testOnly = it },
-                                emphasized = true
-                            )
-                            if (isRooted && !testOnly) {
-                                CompactAdvancedSwitchRow(
-                                    title = "Data-only (keep current APK)",
-                                    checked = dataOnly,
-                                    onCheckedChange = { dataOnly = it },
-                                    modifier = Modifier.testTag("restore_data_only_switch")
-                                )
-                                CompactAdvancedSwitchRow(
-                                    title = "Clean restore (wipe existing data first)",
-                                    checked = cleanRestore,
-                                    onCheckedChange = { cleanRestore = it },
-                                    modifier = Modifier.testTag("restore_clean_switch")
-                                )
-                                CompactAdvancedSwitchRow(
-                                    title = "Set Play Store as installer",
-                                    checked = spoofInstaller,
-                                    onCheckedChange = { spoofInstaller = it }
-                                )
-                                CompactAdvancedSwitchRow(
-                                    title = "Full Play Store match",
-                                    checked = deepSpoof,
-                                    onCheckedChange = { deepSpoof = it }
-                                )
-                                CompactAdvancedSwitchRow(
-                                    title = "Install as System App",
-                                    checked = asSystem,
-                                    onCheckedChange = { asSystem = it }
-                                )
-                                CompactAdvancedSwitchRow(
-                                    title = "Restore Network Policy",
-                                    checked = includeNetpolicy,
-                                    onCheckedChange = { includeNetpolicy = it },
-                                    modifier = Modifier.testTag("restore_netpolicy_switch")
-                                )
-                                CompactAdvancedSwitchRow(
-                                    title = "Restore App Device ID (SSAID)",
-                                    checked = includeSsaid,
-                                    onCheckedChange = { includeSsaid = it },
-                                    modifier = Modifier.testTag("restore_ssaid_switch")
-                                )
-                                CompactAdvancedSwitchRow(
-                                    title = "Allow APK downgrade (older version)",
-                                    checked = allowDowngrade,
-                                    onCheckedChange = {
-                                        allowDowngrade = it
-                                        if (!it) inPlaceDowngrade = false
-                                    },
-                                    modifier = Modifier.testTag("restore_allow_downgrade_switch")
-                                )
-                                if (allowDowngrade) {
-                                    CompactAdvancedSwitchRow(
-                                        title = "In-place downgrade (pm install -r -d)",
-                                        checked = inPlaceDowngrade,
-                                        onCheckedChange = { inPlaceDowngrade = it },
-                                        modifier = Modifier.testTag("restore_inplace_downgrade_switch")
-                                    )
-                                }
-                                CompactAdvancedSwitchRow(
-                                    title = "Restore Magisk DenyList state",
-                                    checked = includeMagiskDenyList,
-                                    onCheckedChange = { includeMagiskDenyList = it },
-                                    modifier = Modifier.testTag("restore_magisk_denylist_switch")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. Primary full-width Restore CTA
+            // 2. Primary full-width Restore CTA
             val confirmRestore: () -> Unit = {
+                val effDataOnly = isRooted && !selectedItems.contains(BackupItemType.APK) && selectedItems.any { it != BackupItemType.APK }
                 onConfirm(
                     RestoreRequest(
                         ref = record.ref,
                         packageName = record.packageName,
                         items = selectedItems,
-                        testOnly = testOnly,
+                        testOnly = false,
                         passphrase = passphrase,
-                        includeSsaid = isRooted && includeSsaid,
-                        includeNetpolicy = isRooted && includeNetpolicy,
-                        spoofInstaller = isRooted && spoofInstaller,
-                        deepSpoof = isRooted && deepSpoof,
-                        asSystem = isRooted && asSystem,
-                        dataOnly = isRooted && dataOnly,
-                        cleanRestore = isRooted && cleanRestore,
-                        allowDowngrade = allowDowngrade,
-                        inPlaceDowngrade = isRooted && inPlaceDowngrade,
-                        includeMagiskDenyList = isRooted && includeMagiskDenyList
+                        includeSsaid = isRooted && engineConfig.includeSsaidDefault,
+                        includeNetpolicy = isRooted && engineConfig.restoreSpecialDataDefault,
+                        spoofInstaller = isRooted && (engineConfig.forcePlayStoreInstaller || engineConfig.spoofInstallerDefault),
+                        deepSpoof = false,
+                        asSystem = false,
+                        dataOnly = effDataOnly,
+                        cleanRestore = isRooted,
+                        allowDowngrade = true,
+                        inPlaceDowngrade = isRooted && engineConfig.inPlaceApkDowngrades,
+                        includeMagiskDenyList = isRooted && engineConfig.restoreSpecialDataDefault && engineConfig.includeMagiskDenyList
                     )
                 )
             }
             if (isExpressiveSheet) {
                 M3ExpressiveButton(
-                    text = if (testOnly) "VERIFY SNAPSHOT" else "RESTORE",
+                    text = "RESTORE",
                     onClick = confirmRestore,
                     enabled = selectedItems.isNotEmpty(),
                     icon = Icons.Rounded.Restore,
@@ -524,7 +322,7 @@ internal fun AppRestoreBottomSheet(
                     Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (testOnly) "VERIFY SNAPSHOT" else "RESTORE",
+                        text = "RESTORE",
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,

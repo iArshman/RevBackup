@@ -236,9 +236,11 @@ object RevDaemonBinderFastOps {
         userId: Int,
         allowDowngrade: Boolean,
         grantRuntimePermissions: Boolean,
-        timingsOut: MutableMap<String, Long>? = null
+        timingsOut: MutableMap<String, Long>? = null,
+        strictInstallerCaller: Boolean = false,
+        diagnosticOut: StringBuilder? = null
     ): Pair<Boolean, String>? = installApksViaBinderFastImpl(
-        packageName, apkFiles, installerPackage, userId, allowDowngrade, grantRuntimePermissions, timingsOut
+        packageName, apkFiles, installerPackage, userId, allowDowngrade, grantRuntimePermissions, timingsOut, strictInstallerCaller, diagnosticOut
     )
 
     fun getAppOpsForPackageFast(packageName: String, userId: Int = 0): Pair<String, String>? =

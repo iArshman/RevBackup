@@ -358,9 +358,11 @@ internal suspend fun SbaLiveEngine.backupAppPrivilegedSbaImpl(
                 }
             }
 
-            // 2. CE ("data") + DE ("data_de") together in one `dat` archive via native fd-passing (Root / uid 0 only)
+            // 2. CE ("data") + DE ("data_de") together in one `dat` archive via native fd-passing (Root / uid 0 only).
+            // Swift Backup parity: selecting Data always backs up BOTH CE (/data/user) and DE (/data/user_de)
+            // and force-stops the app first so SQLite WAL / SharedPreferences flush cleanly without torn reads.
             val wantsCeData = BackupItemType.DATA in request.items
-            val wantsDeData = BackupItemType.DATA_DE in request.items
+            val wantsDeData = wantsCeData || BackupItemType.DATA_DE in request.items
             if (wantsCeData || wantsDeData) {
                 coroutineContext.ensureActive()
                 if (!isDaemonRoot) {
@@ -374,6 +376,11 @@ internal suspend fun SbaLiveEngine.backupAppPrivilegedSbaImpl(
                         )
                     )
                 } else {
+                    if (app.packageName != context.packageName && !RevSecurityGuards.isProtectedDaemonTarget(app.packageName)) {
+                        runCatching {
+                            RevDaemonClient.forceStop(context, backend, app.packageName, request.userId)
+                        }
+                    }
                     val datRoots = buildList {
                         if (wantsCeData) add(SbaContainerFormat.DAT_ENTRY_CE to "/data/user/${request.userId}/${app.packageName}")
                         if (wantsDeData) add(SbaContainerFormat.DAT_ENTRY_DE to "/data/user_de/${request.userId}/${app.packageName}")
@@ -668,7 +675,8 @@ internal suspend fun SbaLiveEngine.backupAppPrivilegedSbaImpl(
 
             // 4. Collect LocalMetadata (SSAID, permissions, AppOps, battery whitelist, notification channels, accessibility, notification listeners)
             val sysMgr = RevSystemManager(context, store)
-            val wantsSsaid = request.includeSsaid || BackupItemType.SSAID in request.items || cfg.includeSsaidDefault
+            // Always capture SSAID on rooted backups (read-only) so every backup preserves ANDROID_ID if needed.
+            val wantsSsaid = isDaemonRoot || request.includeSsaid || BackupItemType.SSAID in request.items || cfg.includeSsaidDefault
             val ssaid = if (wantsSsaid && isDaemonRoot) {
                 try {
                     RevDaemonClient.readPackageSsaid(context, backend, app.packageName, request.userId)
@@ -727,6 +735,14 @@ internal suspend fun SbaLiveEngine.backupAppPrivilegedSbaImpl(
                 sysMgr.capturePackageComponentSetting(app.packageName, "enabled_notification_listeners", backend)
             }.getOrDefault(emptyList())
             val enabledNow = daemonPkgState.optBoolean("enabled", app.isEnabled)
+            val resolvedBackupUid = daemonPkgState.optInt("uid", -1).takeIf { it > 0 } ?: runCatching { context.packageManager.getApplicationInfo(app.packageName, 0).uid }.getOrDefault(-1)
+            val wantsNetpolicy = request.includeNetpolicy || cfg.includeNetpolicyDefault || cfg.restoreSpecialDataDefault
+            val netpolicyObj = if (wantsNetpolicy && isDaemonRoot && resolvedBackupUid > 0) {
+                runCatching { sysMgr.captureNetpolicy(resolvedBackupUid) }.getOrNull()
+            } else null
+            val magiskDenyList = if (isDaemonRoot && (capturePermsMeta || cfg.includeMagiskDenyList)) {
+                runCatching { sysMgr.captureMagiskDenyList(app.packageName) }.getOrDefault(emptyList())
+            } else emptyList()
 
             val metadata = LocalMetadata(
                 packageName = app.packageName,
@@ -745,6 +761,10 @@ internal suspend fun SbaLiveEngine.backupAppPrivilegedSbaImpl(
                 appEnabledState = if (!enabledNow) 3 else 0,
                 accessibilityComponents = accessibilityList,
                 notificationAccessComponents = notifListenerList,
+                netpolicyRestrictBackground = netpolicyObj?.takeIf { it.has("restrict_background") }?.optBoolean("restrict_background"),
+                netpolicyWhitelist = netpolicyObj?.takeIf { it.has("whitelist") }?.optBoolean("whitelist"),
+                netpolicyUidMask = netpolicyObj?.takeIf { it.has("uid_policy_mask") }?.optInt("uid_policy_mask"),
+                magiskDenyList = magiskDenyList,
                 note = request.note,
                 dateBackup = nowMs,
                 dateBackupUpdated = nowMs,

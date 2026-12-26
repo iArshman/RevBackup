@@ -242,7 +242,9 @@ class RevAppInspectorEngine(
 
     private fun resolveInstallerPackage(pm: PackageManager, pkg: String): String? = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            pm.getInstallSourceInfo(pkg).installingPackageName
+            val info = pm.getInstallSourceInfo(pkg)
+            info.installingPackageName?.takeIf { it.isNotBlank() }
+                ?: info.initiatingPackageName?.takeIf { it.isNotBlank() }
         } else {
             @Suppress("DEPRECATION")
             pm.getInstallerPackageName(pkg)
