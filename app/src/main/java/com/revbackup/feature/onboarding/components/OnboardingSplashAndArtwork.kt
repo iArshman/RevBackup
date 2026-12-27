@@ -192,7 +192,6 @@ fun SplashScreen(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.alpha(alpha)
             ) {
                 if (LocalIsM3Expressive.current) {
@@ -212,11 +211,6 @@ fun SplashScreen(
                         modifier = Modifier.width(148.dp)
                     )
                 }
-                Text(
-                    text = "RevBackup Vault",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
